@@ -17,6 +17,8 @@ import streamlit.components.v1 as components     # lets us embed week 10's foliu
 
 SERIES_CSV = Path("reports/dallas_series.csv")                       # week 9: reported / cleared / clearance per year
 MAP_HTML = Path("reports/dallas_map.html")                           # week 10: the folium case map
+NATIONAL_CSV = Path("reports/national_series.csv")                   # context: the US rate, all agencies
+PEERS_CSV = Path("reports/peer_cities.csv")                          # context: the 15 departments with the most murders
 FACTOR_CSV = Path("reports/factor_merged.csv")                       # week 12: clearance + DFW unemployment, 1990-2025
 FACTOR_MD = Path("reports/factor_writeup.md")                        # week 12: the full writeup
 IMPORTANCES_CSV = Path("reports/feature_importances_casedb.csv")     # week 13 (Option B): what the models leaned on
@@ -32,9 +34,9 @@ BASELINE = 0.500                                 # always guessing the majority 
 # (light #f4efe5, dark #1c1a17): lightness band, chroma, color-blind separation and 3:1 contrast all pass.
 PALETTES = {
     "light": dict(bg="#f4efe5", panel="#ebe4d5", rule="#d6cdb9", ink="#1a1612", muted="#5c554a",
-                  blue="#2b63a8", orange="#c2461f", ramp=["#cfdcee", "#1b4478"], band=0.14),
+                  blue="#2b63a8", orange="#c2461f", ramp=["#cfdcee", "#1b4478"], band=0.14, neutral="#a79f8e"),
     "dark":  dict(bg="#1c1a17", panel="#26231f", rule="#3a352e", ink="#f1ece2", muted="#b3ab9c",
-                  blue="#5b93d9", orange="#dd7050", ramp=["#2d4260", "#9cc5f2"], band=0.24),
+                  blue="#5b93d9", orange="#dd7050", ramp=["#2d4260", "#9cc5f2"], band=0.24, neutral="#6d675b"),
 }
 
 st.set_page_config(page_title="The Dallas Clearance Project", layout="wide")   # browser-tab title + full width
@@ -134,6 +136,18 @@ def load_series() -> pd.DataFrame:
 
 
 @st.cache_data
+def load_national() -> pd.DataFrame:
+    """All US agencies added together, year by year (built by src/context.py)."""
+    return pd.read_csv(NATIONAL_CSV)
+
+
+@st.cache_data
+def load_peers() -> pd.DataFrame:
+    """The 15 departments with the most murders in 2015-2024 (built by src/context.py)."""
+    return pd.read_csv(PEERS_CSV)
+
+
+@st.cache_data
 def load_factor() -> pd.DataFrame:
     """Week 12's merged table: year, reported, cleared, clearance, unemployment."""
     return pd.read_csv(FACTOR_CSV)
@@ -177,7 +191,7 @@ k2.metric(f"Latest full year ({int(last.year)})", f"{last.clearance:.0%}",
 k3.metric(f"Lowest ({int(low.year)})", f"{low.clearance:.0%}")
 k4.metric(f"Murders reported ({int(last.year)})", f"{int(last.reported):,}")
 
-NAV = ["Series", "Map", "What-If", "Factor", "Model", "Sources", "Methods"]
+NAV = ["Series", "Compare", "Map", "What-If", "Factor", "Model", "Sources", "Methods"]
 nav = st.segmented_control("Section", NAV, default="Series", required=True, key="nav", width="stretch",
                            label_visibility="collapsed")                  # real buttons; the active one cannot be un-clicked
 
@@ -189,11 +203,16 @@ if nav == "Series":
     c1, c2 = st.columns([2, 3])
     years = c1.slider("Years", lo, hi, (lo, hi))                         # a two-handled range slider
     mode = c2.radio("View", ["Clearance rate", "5-year average", "Murders reported vs cleared"], horizontal=True)
+    show_nat = False
+    if mode == "Clearance rate":
+        show_nat = st.toggle("Compare with the average U.S. police department", value=False)
 
     d = s.copy()
     d["rate_pct"] = d.clearance * 100
     d["rate_5yr"] = d.rate_pct.rolling(5, min_periods=3, center=True).mean()   # smoothed on the FULL series, then cropped
     d["partial"] = d.year == PARTIAL_YEAR
+    nat = load_national().assign(nat_pct=lambda x: x.clearance * 100)[["year", "nat_pct"]]
+    d = d.merge(nat, on="year", how="left")                              # add the U.S. rate beside Dallas's
     view = d[d.year.between(*years)]
     xax = alt.X("year:Q", axis=alt.Axis(format="d", title=None, tickMinStep=5), scale=alt.Scale(nice=False, zero=False))
     nearest = alt.selection_point(fields=["year"], nearest=True, on="pointerover", empty=False, clear="pointerout")
@@ -227,6 +246,17 @@ if nav == "Series":
             note = pd.DataFrame({"x": [2016.2], "y": [96], "t": ["2017: 80%, then 2018: 40%"]})
             layers.append(alt.Chart(note).mark_text(align="right", color=ORANGE, fontWeight="bold", fontSize=12)
                           .encode(x="x:Q", y="y:Q", text="t:N"))
+        if show_nat:                                                    # the U.S. line sits behind Dallas's, in a quiet tone
+            nview = view[view.year < PARTIAL_YEAR]
+            layers.append(alt.Chart(nview).mark_line(color=MUTED, strokeWidth=2, strokeDash=[2, 3]).encode(
+                x=xax, y=alt.Y("nat_pct:Q", scale=alt.Scale(domain=[0, 100]))))
+            y0 = view.iloc[0]
+            lab = pd.DataFrame({"x": [y0.year + 0.4] * 2, "y": [y0.rate_pct, y0.nat_pct], "t": ["Dallas", "U.S. average"],
+                                "dy": [-10 if y0.rate_pct >= y0.nat_pct else 24, 26 if y0.rate_pct >= y0.nat_pct else -12]})
+            layers.append(alt.Chart(lab.iloc[[0]]).mark_text(align="left", color=BLUE, fontWeight="bold", fontSize=12)
+                          .encode(x="x:Q", y="y:Q", text="t:N", yOffset=alt.value(float(lab.dy[0]))))
+            layers.append(alt.Chart(lab.iloc[[1]]).mark_text(align="left", color=MUTED, fontWeight="bold", fontSize=12)
+                          .encode(x="x:Q", y="y:Q", text="t:N", yOffset=alt.value(float(lab.dy[1]))))
         solid = view[~view.partial] if mode == "Clearance rate" else view
         layers.append(alt.Chart(solid).mark_line(color=BLUE, strokeWidth=2.5).encode(x=xax, y=yax))
         if mode == "Clearance rate" and (view.year == PARTIAL_YEAR).any():
@@ -238,6 +268,7 @@ if nav == "Series":
         rule = alt.Chart(view).mark_rule(color=MUTED, strokeWidth=1).encode(
             x=xax, tooltip=[alt.Tooltip("year:Q", format="d"), alt.Tooltip("rate_pct:Q", title="Clearance %", format=".0f"),
                             alt.Tooltip("reported:Q", title="Reported"), alt.Tooltip("cleared:Q", title="Cleared")]
+                    + ([alt.Tooltip("nat_pct:Q", title="U.S. average %", format=".0f")] if show_nat else [])
         ).transform_filter(nearest)
         chart = alt.layer(*layers, dots, pick, rule)
 
@@ -246,6 +277,14 @@ if nav == "Series":
              "Murders reported vs cleared": ("Murders reported and cleared per year", "Counts, Dallas Police Department.")}
     chart_head(*heads[mode])
     st.altair_chart(style(chart), width="stretch")
+    if show_nat:
+        done = d[(d.year >= 2015) & (d.year < PARTIAL_YEAR)]
+        below = int((done.rate_pct < done.nat_pct).sum())
+        st.markdown(f"**In plain terms:** in 1965 Dallas cleared far more murders than the typical U.S. department. "
+                    f"Since 2015 it has been *below* the national rate in {below} of {len(done)} full years.")
+    typical = int(full.reported.median())
+    st.caption(f"Why the line jumps around: Dallas records roughly {typical} murders a year, so just 5 more cleared "
+               f"cases would lift the rate by about {5 / typical * 100:.0f} points.")
     st.markdown("**Suspicious year:** 2017 - clearance jumps to 80% in one year (the biggest rise in the series), "
                 "then falls to 40% in 2018 (the biggest drop). Consistent with a backlog being cleared at once "
                 "or a reporting change, not a one-year change in policing. "
@@ -255,6 +294,36 @@ if nav == "Series":
         st.markdown('<div class="scroll-table" style="max-height:340px">' + tbl.to_html(index=False, border=0) + "</div>",
                     unsafe_allow_html=True)
         st.download_button("Download dallas_series.csv", s.to_csv(index=False), "dallas_series.csv", "text/csv")
+
+# ---------------------------------------------------------------------------
+# Tab - Compare: where Dallas stands among the biggest departments
+# ---------------------------------------------------------------------------
+if nav == "Compare":
+    peers = load_peers().sort_values("clearance", ascending=False).reset_index(drop=True)
+    rank = int(peers.index[peers.city == "Dallas"][0]) + 1
+    dallas_rate = float(peers.loc[peers.city == "Dallas", "clearance"].iloc[0])
+    best, worst = peers.iloc[0], peers.iloc[-1]
+    st.subheader("How does Dallas compare?")
+    st.write(f"Take the 15 U.S. police departments that recorded the most murders from 2015 to 2024. "
+             f"Dallas cleared **{dallas_rate:.0%}** of its murders, which puts it **{rank}th of 15**. "
+             f"{best.city} cleared {best.clearance:.0%}. {worst.city} cleared {worst.clearance:.0%}.")
+    peers["is_dallas"] = peers.city == "Dallas"
+    peers["pct"] = (peers.clearance * 100).round(0).astype(int).astype(str) + "%"
+    base_bar = alt.Chart(peers).encode(
+        y=alt.Y("city:N", sort=alt.EncodingSortField("clearance", order="descending"), title=None))
+    bars = base_bar.mark_bar(cornerRadiusEnd=3, size=18).encode(
+        x=alt.X("clearance:Q", title="Share of murders cleared, 2015-2024", axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 0.85])),
+        color=alt.condition("datum.is_dallas", alt.value(BLUE), alt.value(PAL["neutral"])),
+        tooltip=[alt.Tooltip("city:N", title="Department"), alt.Tooltip("clearance:Q", title="Cleared", format=".0%"),
+                 alt.Tooltip("murders:Q", title="Murders reported", format=","), alt.Tooltip("cleared:Q", title="Murders cleared", format=",")])
+    labels = base_bar.mark_text(align="left", dx=5, color=INK, fontSize=12, fontWeight="bold").encode(
+        x="clearance:Q", text="pct:N")
+    chart_head("Share of murders cleared, 15 departments with the most murders",
+               "Murders cleared divided by murders reported, added up over ten years. Dallas in blue.")
+    st.altair_chart(style(bars + labels, 460), width="stretch")
+    st.caption("These are FBI-style figures. A department can report a different rate by counting older cases it "
+               "solved this year, so numbers you read in the news may not match. "
+               "Source: FBI Uniform Crime Report via the Murder Accountability Project.")
 
 # ---------------------------------------------------------------------------
 # Tab 2 - Map: week 10's folium map, shown not rewritten
@@ -384,7 +453,7 @@ if nav == "Sources":
     SOURCES = pd.DataFrame([
         {"Source": "FBI Uniform Crime Report, via the Murder Accountability Project",
          "What we used": "Murders reported and cleared per year, Dallas PD (ORI TXDPD00)",
-         "Coverage": "1965-2025 (MAP update of 2026-08-18)", "Feeds": "Series, What-If, Factor",
+         "Coverage": "1965-2025 (MAP update of 2026-08-18)", "Feeds": "Series, Compare, What-If, Factor",
          "Local file": "reports/dallas_series.csv",
          "Link": "https://www.murderdata.org/p/data-docs.html"},
         {"Source": "Washington Post homicide database",
@@ -436,6 +505,7 @@ if nav == "Sources":
     st.markdown("""
 - `src/get_data.py` downloads the MAP and Washington Post files into `data/` (not stored in the repo).
 - `src/series.py` turns the MAP file into `reports/dallas_series.csv`.
+- `src/context.py` builds `reports/national_series.csv` and `reports/peer_cities.csv` from the same MAP file.
 - `src/casemap.py` builds the map from the Washington Post file.
 - `src/factor.py` pulls FRED and merges it with the series.
 - `src/fetch_city.py` pulls Dallas OpenData into `case.db`; `src/predict_casedb.py` trains the models.
