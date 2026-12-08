@@ -58,8 +58,9 @@ def flatten(rows: list[dict]) -> pd.DataFrame:
     """Turn the API rows into a flat table SQLite can store."""
     df = pd.DataFrame(rows)
     geo = df.pop("geocoded_column")          # nested dict column; remove it so we can split it
-    df["lat"] = geo.apply(lambda g: float(g["latitude"]) if isinstance(g, dict) else None)
-    df["lon"] = geo.apply(lambda g: float(g["longitude"]) if isinstance(g, dict) else None)
+    # some rows carry a geocoded dict with no coordinates (the API drops the keys), so test for the key too
+    df["lat"] = geo.apply(lambda g: float(g["latitude"]) if isinstance(g, dict) and "latitude" in g else None)
+    df["lon"] = geo.apply(lambda g: float(g["longitude"]) if isinstance(g, dict) and "longitude" in g else None)
     df = df[[c for c in df.columns if not c.startswith(":@")]]   # drop computed-region columns
     df["servyr"] = pd.to_numeric(df["servyr"], errors="coerce")  # API stores year as a string; bad values -> NaN
     return df
