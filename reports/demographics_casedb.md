@@ -14,7 +14,7 @@ from `data/case.db` (week 11). The app shows it in the **Who & Where** tab.
 ## Data and definitions
 
 - **Source:** Dallas OpenData, Police Incidents (`qv6i-rri7`), murder-type incidents 2014–2026, 1,169 rows,
-  fetched 2026-12-02. Every row has `involvement = Victim`, so each row is one victim. Race (`comprace`) and sex
+  fetched 2026-12-02 (a pull on 2026-12-08 had one more row and moved the p-values slightly; the conclusions held). Every row has `involvement = Victim`, so each row is one victim. Race (`comprace`) and sex
   (`compsex`) are the victim's, as police recorded them.
 - **Solved** = any status other than Open or Suspended (Clear by Arrest, Clear by Exceptional Arrest,
   Closed/Cleared). This is the same rule as the Model and Timing tabs. It is not the FBI definition (Series tab) or
@@ -76,8 +76,8 @@ The three southern divisions hold 62% of the cases (719 of 1,169). Two of them, 
 
 - **Not a cause.** These are associations in one city's records. Nothing here shows that police treat any group
   differently.
-- **Case mix is the main confounder we could not test.** Murders of women are more often committed by a partner or
-  family member, and those cases usually have a known suspect. The feed does not record the victim–offender
+- **Case mix is the main confounder we could not test.** In national studies, murders of women are more often committed by a
+  partner or family member, and those cases usually have a known suspect (an outside finding, not something in this feed). The feed does not record the victim–offender
   relationship, so we cannot check this. The same goes for divisions: gang-related or stranger killings may be more
   common in some areas, and the feed does not say.
 - **The race result is "not shown," not "no difference."** With 121 White victims, the 95% range for that group is

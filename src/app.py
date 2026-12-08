@@ -792,7 +792,7 @@ if nav == "Who & Where":                         # everything indented below is 
 
     v = v.assign(pct=v.rate * 100, lo=v.ci_lo * 100, hi=v.ci_hi * 100)   # 0.52 -> 52 so the axis reads in percent
     yax = alt.Y("group:N", sort=list(v.group), title=None)              # one row per group, in file order
-    xax = alt.X("pct:Q", title="Cases solved (%)", scale=alt.Scale(domain=[25, 90]))   # fixed axis so views compare fairly
+    xax = alt.X("pct:Q", title="Cases solved (%), city status rule", scale=alt.Scale(domain=[0, 100]))   # 0-100 like every rate chart, so differences are not exaggerated
     tips = [alt.Tooltip("group:N", title=view), alt.Tooltip("pct:Q", title="Solved %", format=".0f"),
             alt.Tooltip("cases:Q", title="Cases"), alt.Tooltip("solved:Q", title="Solved"),
             alt.Tooltip("lo:Q", title="95% range from", format=".0f"),
