@@ -23,6 +23,7 @@ FACTOR_CSV = Path("reports/factor_merged.csv")                       # week 12: 
 FACTOR_MD = Path("reports/factor_writeup.md")                        # week 12: the full writeup
 IMPORTANCES_CSV = Path("reports/feature_importances_casedb.csv")     # week 13 (Option B): what the models leaned on
 MODEL_NOTES_MD = Path("reports/model_notes_casedb.md")               # week 13 (Option B): the careful writeup
+GAP_CSV = Path("reports/reporting_gap.csv")                          # week 16: FBI count vs city feed, one row per year (src/gap.py)
 
 PARTIAL_YEAR = 2025                              # still being reported (MAP update of 2026-08-18) - never treat it as a full year
 
@@ -166,6 +167,12 @@ def load_peers() -> pd.DataFrame:
 def load_factor() -> pd.DataFrame:
     """Week 12's merged table: year, reported, cleared, clearance, unemployment."""
     return pd.read_csv(FACTOR_CSV)
+
+
+@st.cache_data                                   # read the CSV once, then reuse it on every rerun (wk14 slide 6)
+def load_gap() -> pd.DataFrame:
+    """Week 16's reporting-gap table: FBI count vs the city's public feed, 2014-2025 (built by src/gap.py)."""
+    return pd.read_csv(GAP_CSV)                  # columns: year, fbi_reported, city_victims, feed_share, ...
 
 
 def style(chart: alt.Chart, height: int = 380) -> alt.Chart:
@@ -543,12 +550,33 @@ year, so one year's rate can exceed 100% or jump when old cases close.
 **Known limits**
 - 2025 is a partial year (dashed on the chart).
 - 2017-2018 is a suspicious spike and drop, flagged rather than smoothed away.
-- The three sources cover different years and define "unsolved" differently, so they are not compared head to head.
+- The three sources cover different years and define "unsolved" differently. The one place two of them are
+  compared year by year is the reporting-gap audit below, which counts murders, not clearance rates.
 - The Factor and Model tabs describe association in small samples, not cause.
 
 **Ground rules:** aggregate analysis only. Real victims are in these files, so no names appear in any chart,
 table or commit.
 """)
+
+    # --- The Reporting-Gap Audit (week 16 class deliverable; full writeup in reports/reporting_gap.md) ---
+    st.subheader("The reporting gap: FBI count vs the city's public feed")   # a smaller heading
+    gap = load_gap()                             # one row per year, 2014-2025
+    full = gap[gap.year >= 2015]                 # 2014 is a half year in the feed (it starts in June), so leave it out of the totals
+    share = full.city_victims.sum() / full.fbi_reported.sum()   # the headline: what fraction of FBI-counted murders the feed shows
+    g1, g2, g3 = st.columns(3)                   # three side-by-side boxes (wk14 slide 12 metric row)
+    g1.metric("Murders reported to the FBI, 2015-2025", f"{int(full.fbi_reported.sum()):,}")   # :, adds thousands commas
+    g2.metric("Murder victims in the city's public feed", f"{int(full.city_victims.sum()):,}") # same years
+    g3.metric("Share the public feed shows", f"{share:.0%}")   # .0% = a whole-number percent
+    st.bar_chart(gap, x="year", y=["fbi_reported", "city_victims"], stack=False,
+                 color=[BLUE, ORANGE], x_label="Year", y_label="Murders (victims)")   # stack=False puts the two bars side by side
+    st.dataframe(gap[["year", "fbi_reported", "city_victims", "missing_from_feed", "feed_share"]],
+                 hide_index=True,            # hide pandas' row numbers
+                 column_config={"feed_share": st.column_config.NumberColumn("feed share", format="percent")})   # show 0.52 as 52%
+    st.caption("Blue = FBI count (FBI UCR via MAP). Orange = rows in Dallas OpenData Police Incidents with a "
+               "murder-type offense; each row is one victim. 2014: the feed starts in June. 2025: the FBI year is "
+               "still being reported. The feed is revised after publication; ours was fetched 2026-12-02. "
+               "We do not scale the feed to close the gap. Full audit, tested explanations and the "
+               "suspicious-year register: reports/reporting_gap.md.")   # what the bars are, the caveats, and where the full writeup is
 
 st.markdown('<div class="site-foot">Data: FBI Uniform Crime Report via the Murder Accountability Project, Washington Post, '
             'FRED, Dallas OpenData. Aggregate analysis only; no victim names appear anywhere in this app. '
