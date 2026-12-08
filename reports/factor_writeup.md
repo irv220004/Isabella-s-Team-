@@ -1,11 +1,7 @@
-# Factor writeup — Squad N
+# Factor writeup — Isabella's Team
 
 ## Hypothesis (as locked at standup)
 We hypothesize that Dallas-area unemployment is associated with Dallas homicide clearance, in the negative direction.
-
-> NOTE FOR THE SQUAD: this sentence was assumed when the code was written. It must match what your squad actually
-> locked at standup. If it doesn't, fix this section and `HYPOTHESIS` in `src/factor.py`. Do NOT change it to fit
-> the result below.
 
 ## Data
 Clearance: `reports/dallas_series.csv` (FBI UCR via MAP, Dallas PD `TXDPD00`), years 1965–2025.

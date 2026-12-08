@@ -8,10 +8,11 @@ from pathlib import Path                         # builds file paths that work o
 
 from string import Template                      # fills $names in the CSS block
 
+import re                                        # pulls numbers back out of our own report files
+
 import altair as alt                             # declarative charts: hover, annotations, layers
 import numpy as np                               # sign tests for the logistic-coefficient chart
 import pandas as pd                              # the DataFrame library - reads our CSVs
-import statsmodels.api as sm                     # OLS fit for the Factor tab (same method as src/factor.py)
 import streamlit as st                           # turns this Python script into a webpage
 import streamlit.components.v1 as components     # lets us embed week 10's folium map HTML
 
@@ -20,16 +21,13 @@ MAP_HTML = Path("reports/dallas_map.html")                           # week 10: 
 NATIONAL_CSV = Path("reports/national_series.csv")                   # context: the US rate, all agencies
 PEERS_CSV = Path("reports/peer_cities.csv")                          # context: the 15 departments with the most murders
 FACTOR_CSV = Path("reports/factor_merged.csv")                       # week 12: clearance + DFW unemployment, 1990-2025
+FACTOR_RESULTS = Path("reports/factor_results.csv")                   # week 12: the regression numbers (written by src/factor.py)
 FACTOR_MD = Path("reports/factor_writeup.md")                        # week 12: the full writeup
 IMPORTANCES_CSV = Path("reports/feature_importances_casedb.csv")     # week 13 (Option B): what the models leaned on
 MODEL_NOTES_MD = Path("reports/model_notes_casedb.md")               # week 13 (Option B): the careful writeup
 TIMING_CSV = Path("reports/timing_casedb.csv")                       # solve rate by time of day / weekday / shift (src/timing.py)
 
 PARTIAL_YEAR = 2025                              # still being reported (MAP update of 2026-08-18) - never treat it as a full year
-
-# Model scores on held-out data, copied from reports/model_notes_casedb.md (sentence 1).
-MODEL_SCORES = {"Logistic regression": 0.493, "Decision tree": 0.531, "Neural net (MLP)": 0.510}
-BASELINE = 0.500                                 # always guessing the majority class
 
 # Two themes. Chart colors are slots 1-2 of a palette checked with the dataviz validator against each surface
 # (light #f4efe5, dark #1c1a17): lightness band, chroma, color-blind separation and 3:1 contrast all pass.
@@ -178,6 +176,28 @@ def load_timing() -> pd.DataFrame:
     return pd.read_csv(TIMING_CSV)
 
 
+@st.cache_data
+def load_factor_results() -> pd.DataFrame:
+    """The two regressions src/factor.py ran: coef, p, R2, n and the 95% interval, one row each."""
+    return pd.read_csv(FACTOR_RESULTS).set_index("variant")
+
+
+def read_model_scores(md: str):
+    """Pull the held-out scores and the baseline back out of model_notes_casedb.md, so the chart can't drift from the notes."""
+    base = re.search(r"majority baseline ([0-9.]+)", md)
+    rows = re.findall(r"^\s*(logistic|tree|mlp)\s+[0-9.]+\s+([0-9.]+)\s*$", md, flags=re.M)
+    names = {"logistic": "Logistic regression", "tree": "Decision tree", "mlp": "Neural net (MLP)"}
+    if not base or len(rows) != 3:
+        return None, None
+    return {names[k]: float(v) for k, v in rows}, float(base.group(1))
+
+
+def hide_blanks(md: str) -> str:
+    """Drop any section of a notes file that still has an unfilled '____' blank, so placeholders never show."""
+    parts = re.split(r"(?m)^(?=## )", md)
+    return "".join(x for x in parts if "____" not in x)
+
+
 def ordinal(n: int) -> str:
     """1 -> '1st', 2 -> '2nd', 11 -> '11th', 22 -> '22nd'."""
     suffix = "th" if 11 <= n % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
@@ -207,12 +227,14 @@ full = s[s.year != PARTIAL_YEAR]                 # complete years only, for head
 # Header: title, the finding in one sentence, four key numbers
 # ---------------------------------------------------------------------------
 
+chg = s.set_index("year").clearance.diff()                      # year-over-year change in the rate
+UP, DOWN = int(chg.idxmax()), int(chg.idxmin())                  # the biggest rise and the biggest drop (2017 and 2018 today)
 first, last = full.iloc[0], full.iloc[-1]
 peak, low = full.loc[full.clearance.idxmax()], full.loc[full.clearance.idxmin()]
 st.markdown(
     f'<p class="finding">In {int(first.year)}, Dallas police cleared <b>{first.clearance:.0%}</b> of reported murders. '
     f'By {int(last.year)} it was <b>{last.clearance:.0%}</b>. The decline is long and uneven, '
-    f'and one year, 2017, looks like a data event.</p>',
+    f'and one year, {UP}, looks like a data event.</p>',
     unsafe_allow_html=True)
 
 k1, k2, k3, k4 = st.columns(4)
@@ -269,10 +291,11 @@ if nav == "Series":
         if mode == "5-year average":                                    # faint raw line for context
             layers.append(alt.Chart(view).mark_line(color=GRID, strokeWidth=1.5).encode(
                 x=xax, y=alt.Y("rate_pct:Q", scale=alt.Scale(domain=[0, 100]))))
-        if 2016.5 >= years[0] and 2018.5 <= years[1] + 1 and mode == "Clearance rate":
-            band = pd.DataFrame({"a": [2016.5], "b": [2018.5]})         # the 2017 spike and 2018 drop
+        if UP - 0.5 >= years[0] and DOWN + 0.5 <= years[1] + 1 and mode == "Clearance rate":
+            band = pd.DataFrame({"a": [UP - 0.5], "b": [DOWN + 0.5]})   # the biggest rise and the drop after it
             layers.append(alt.Chart(band).mark_rect(color=ORANGE, opacity=PAL["band"]).encode(x="a:Q", x2="b:Q"))
-            note = pd.DataFrame({"x": [2016.2], "y": [96], "t": ["2017: 80%, then 2018: 40%"]})
+            up_pct, down_pct = s.set_index("year").clearance[[UP, DOWN]] * 100
+            note = pd.DataFrame({"x": [UP - 0.8], "y": [96], "t": [f"{UP}: {up_pct:.0f}%, then {DOWN}: {down_pct:.0f}%"]})
             layers.append(alt.Chart(note).mark_text(align="right", color=ORANGE, fontWeight="bold", fontSize=12)
                           .encode(x="x:Q", y="y:Q", text="t:N"))
         if show_nat:                                                    # the U.S. line sits behind Dallas's, in a quiet tone
@@ -314,8 +337,9 @@ if nav == "Series":
     typical = int(full.reported.median())
     st.caption(f"Why the line jumps around: Dallas records roughly {typical} murders a year, so just 5 more cleared "
                f"cases would lift the rate by about {5 / typical * 100:.0f} points.")
-    st.markdown("**Suspicious year:** 2017 - clearance jumps to 80% in one year (the biggest rise in the series), "
-                "then falls to 40% in 2018 (the biggest drop). Consistent with a backlog being cleared at once "
+    sr = s.set_index("year").clearance * 100
+    st.markdown(f"**Suspicious year:** {UP} - clearance jumps to {sr[UP]:.0f}% in one year (the biggest rise in the series), "
+                f"then falls to {sr[DOWN]:.0f}% in {DOWN} (the biggest drop). Consistent with a backlog being cleared at once "
                 "or a reporting change, not a one-year change in policing. "
                 f"{PARTIAL_YEAR} (dashed) is a partial year and is still being reported.")
     with st.expander("View the data table / download"):
@@ -379,8 +403,11 @@ if nav == "Compare" and st.session_state.get("compare_revealed"):        # the c
 # Tab 2 - Map: week 10's folium map, shown not rewritten
 # ---------------------------------------------------------------------------
 if nav == "Map":
-    components.html(MAP_HTML.read_text(encoding="utf-8"), height=620, scrolling=False)
-    st.caption("1,567 Dallas homicides, 2007-2017. Orange = open / no arrest. Source: Washington Post. "
+    map_html = MAP_HTML.read_text(encoding="utf-8")
+    legend = re.findall(r"(?:Open / no arrest|Closed by arrest|Closed without arrest) \((\d+)\)", map_html)   # counts printed in the map's own legend
+    n_cases = f"{sum(int(x) for x in legend):,}" if len(legend) == 3 else "Dallas"
+    components.html(map_html, height=620, scrolling=False)
+    st.caption(f"{n_cases} homicides, 2007-2017. Orange = open / no arrest. Source: Washington Post. "
                "Aggregate view only - no victim names appear anywhere in this app.")
 
 # ---------------------------------------------------------------------------
@@ -417,20 +444,20 @@ if nav == "What-If":
 # ---------------------------------------------------------------------------
 if nav == "Factor":
     st.subheader("Does unemployment move with clearance?")
-    st.write("We hypothesized that higher Dallas-area unemployment goes with **lower** clearance. "
-             "Here is what 36 years of data say.")
+    res_all = load_factor_results()
     lag = st.radio("Unemployment measured", ["Same year", "Prior year (lag 1)"], horizontal=True)
+    res = res_all.loc["same_year" if lag == "Same year" else "lag1"]       # numbers computed by src/factor.py, not here
     f = load_factor().copy()
     f["rate_pct"] = f.clearance * 100
     f["x"] = f.unemployment if lag == "Same year" else f.unemployment.shift(1)
     f = f.dropna(subset=["x"])
-    fit = sm.OLS(f.clearance, sm.add_constant(f.x)).fit()                # same model family as src/factor.py
-    lo_ci, hi_ci = fit.conf_int().loc["x"]
+    st.write("We hypothesized that higher Dallas-area unemployment goes with **lower** clearance. "
+             f"Here is what {int(res.n)} years of data say.")
     a, b, c, d4 = st.columns(4)
-    a.metric("Slope (pts per 1 pt)", f"{fit.params['x'] * 100:+.1f}", help="Percentage points of clearance rate per 1 percentage point of unemployment.")
-    b.metric("p-value", f"{fit.pvalues['x']:.3f}")
-    c.metric("R²", f"{fit.rsquared:.2f}")
-    d4.metric("Years (n)", f"{int(fit.nobs)}")
+    a.metric("Slope (pts per 1 pt)", f"{res.coef * 100:+.1f}", help="Percentage points of clearance rate per 1 percentage point of unemployment.")
+    b.metric("p-value", f"{res.p:.3f}")
+    c.metric("R²", f"{res.r2:.2f}")
+    d4.metric("Years (n)", f"{int(res.n)}")
 
     sc = alt.Chart(f).mark_point(filled=True, size=90, stroke=PAL["bg"], strokeWidth=1.2).encode(
         x=alt.X("x:Q", title="Unemployment rate, DFW area (%)", scale=alt.Scale(zero=False)),
@@ -440,16 +467,17 @@ if nav == "Factor":
                  alt.Tooltip("rate_pct:Q", title="Clearance %", format=".0f")])
     line = alt.Chart(f).transform_regression("x", "rate_pct").mark_line(color=ORANGE, strokeWidth=2.5).encode(
         x="x:Q", y="rate_pct:Q")
-    chart_head("Clearance rate against unemployment, 1990-2025", "One dot per year, darker = more recent. Orange line = least-squares fit.")
+    chart_head(f"Clearance rate against unemployment, {int(f.year.min())}-{int(f.year.max())}", "One dot per year, darker = more recent. Orange line = least-squares fit.")
     st.altair_chart(style(sc + line, 380), width="stretch")
-    verdict = ("not distinguishable from zero at the 5% level" if fit.pvalues["x"] >= 0.05
-               else "only barely below the 5% line, and one of just two models we ran")
-    st.info(f"**Reading it:** the slope is **positive**, the opposite of our hypothesis, and it is {verdict} "
-            f"(95% CI {lo_ci * 100:+.1f} to {hi_ci * 100:+.1f} pts). We do not claim causation: unemployment, "
+    direction = "positive, the opposite of our hypothesis" if res.coef > 0 else "negative, the direction we hypothesized"
+    verdict = ("not distinguishable from zero at the 5% level" if res.p >= 0.05
+               else "below the 5% line, but it is one of only two models we ran, so we do not lean on it")
+    st.info(f"**Reading it:** the slope is **{direction}**, and it is {verdict} "
+            f"(95% CI {res.ci_low * 100:+.1f} to {res.ci_high * 100:+.1f} pts). We do not claim causation: unemployment, "
             "case mix and police staffing all move together over time, the unemployment series covers the whole "
-            "metro area rather than the city, and 36 points is a small sample.")
+            f"metro area rather than the city, and {int(res.n)} points is a small sample.")
     with st.expander("Read the full writeup"):
-        st.markdown(FACTOR_MD.read_text(encoding="utf-8"))
+        st.markdown(hide_blanks(FACTOR_MD.read_text(encoding="utf-8")))
 
 # ---------------------------------------------------------------------------
 # Tab 5 - Model: what predicts an unsolved case, said carefully (week 13)
@@ -458,14 +486,19 @@ if nav == "Model":
     st.subheader("What predicts an unsolved case? (said carefully)")
     st.write("Short answer: **not much.** Every model lands within a few points of a coin flip on cases it had not seen.")
 
+    notes_md = MODEL_NOTES_MD.read_text(encoding="utf-8")
+    MODEL_SCORES, BASELINE = read_model_scores(notes_md)                 # read back out of the notes file, never typed here
+    if MODEL_SCORES is None:
+        st.warning("Could not read the model scores from reports/model_notes_casedb.md.")
+        MODEL_SCORES, BASELINE = {}, 0.5
     sc_df = pd.DataFrame({"model": list(MODEL_SCORES), "accuracy": list(MODEL_SCORES.values())})
     dots = alt.Chart(sc_df).mark_point(filled=True, size=220, color=BLUE).encode(
         y=alt.Y("model:N", sort="-x", title=None),
         x=alt.X("accuracy:Q", title="Accuracy on held-out cases", scale=alt.Scale(domain=[0.40, 0.65]), axis=alt.Axis(values=[0.40, 0.45, 0.50, 0.55, 0.60, 0.65], format=".2f")),
         tooltip=["model:N", alt.Tooltip("accuracy:Q", format=".3f")])
-    base_rule = alt.Chart(pd.DataFrame({"x": [BASELINE], "t": ["Baseline: always guess the majority (0.500)"]})
+    base_rule = alt.Chart(pd.DataFrame({"x": [BASELINE], "t": [f"Baseline: always guess the majority ({BASELINE:.3f})"]})
                           ).mark_rule(color=ORANGE, strokeDash=[5, 4], strokeWidth=2).encode(x="x:Q")
-    base_text = alt.Chart(pd.DataFrame({"x": [BASELINE], "t": ["baseline 0.500"]})).mark_text(
+    base_text = alt.Chart(pd.DataFrame({"x": [BASELINE], "t": [f"baseline {BASELINE:.3f}"]})).mark_text(
         color=ORANGE, align="left", dx=6, dy=-62, fontWeight="bold").encode(x="x:Q", text="t:N")
     chart_head("Accuracy on cases the models had not seen", "The dashed line is the score from always guessing the majority outcome.")
     st.altair_chart(style((dots + base_rule + base_text).properties(padding={"top": 22}), 200), width="stretch")
@@ -492,7 +525,7 @@ if nav == "Model":
     st.caption("`lon` and `lat` rank high. Treat that as a flag about the data: location can stand in for neighborhood, "
                "record-keeping year or how a division codes cases. These are hints about the data and say nothing about what causes murders to go unsolved.")
     with st.expander("Read the full model notes (three careful sentences, limitations)"):
-        st.markdown(MODEL_NOTES_MD.read_text(encoding="utf-8"))
+        st.markdown(hide_blanks(notes_md))
 
 # ---------------------------------------------------------------------------
 # Tab - Timing: are murders at some hours, days or shifts solved less often? (Dallas OpenData only)
