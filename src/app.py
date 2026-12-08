@@ -32,16 +32,15 @@ s["clearance_pct"] = s.clearance * 100           # 0.62 -> 62, so every chart an
 s["rolling_5yr"] = s.clearance_pct.rolling(5, center=True).mean()   # 5-year average centered on each year (week 10 stretch, same as src/charts.py)
 s["unsolved"] = s.reported - s.cleared           # cases reported but never cleared, per year
 
-tab_series, tab_map, tab_whatif, tab_model, tab_factor, tab_sources = st.tabs(
-    ["Series", "Map", "What-If", "Model", "Factor", "Data Sources"])   # the four required tabs (slide 9) + week 12's regression + where the data came from
+page = st.sidebar.radio("Go to", ["Series", "Map", "What-If", "Model", "Factor", "Data Sources"])   # sidebar menu on the left; only the chosen section is drawn
 
 # ---------------------------------------------------------------------------
-# Tab 1 - Series: slider-filtered chart + the suspicious-year annotation (slide 10, step 2)
+# Section 1 - Series: slider-filtered chart + the suspicious-year annotation (slide 10, step 2)
 # ---------------------------------------------------------------------------
-with tab_series:                                 # everything indented below is drawn inside the Series tab
+if page == "Series":                             # drawn only when Series is picked in the sidebar
     lo = int(s.year.min())                       # first year in the data (1965)
     hi = int(s.year.max())                       # last year in the data (2025)
-    years = st.slider("Years", lo, hi, (lo, hi)) # a two-handled slider; giving a (start, end) pair as the default makes it a range
+    years = st.sidebar.slider("Years", lo, hi, (lo, hi))   # two-handled range slider; lives in the sidebar, under the menu
     view = s[s.year.between(*years)].copy()      # keep only rows inside the chosen range; *years unpacks (start, end) into two arguments
 
     # --- metric row (slide 12 stretch): four headline numbers for the chosen years ---
@@ -87,18 +86,18 @@ with tab_series:                                 # everything indented below is 
                "year usually point to reporting or backlog effects, not sudden changes in casework.")   # how to read it
 
 # ---------------------------------------------------------------------------
-# Tab 2 - Map: embed week 10's folium map - not rewritten, just shown (slide 6)
+# Section 2 - Map: embed week 10's folium map - not rewritten, just shown (slide 6)
 # ---------------------------------------------------------------------------
-with tab_map:                                    # everything indented below is drawn inside the Map tab
+elif page == "Map":                              # drawn only when Map is picked in the sidebar
     html = MAP_HTML.read_text(encoding="utf-8")  # read the whole map file in as one string of HTML
     components.html(html, height=600, scrolling=False)   # drop that HTML into the page, 600 pixels tall
     st.caption("1,567 Dallas homicides, 2007-2017. Orange = open / no arrest. "
                "Source: Washington Post.")       # what the dots are and where they came from
 
 # ---------------------------------------------------------------------------
-# Tab 3 - What-If: the counterfactual slider + metric + honesty caption (slide 5)
+# Section 3 - What-If: the counterfactual slider + metric + honesty caption (slide 5)
 # ---------------------------------------------------------------------------
-with tab_whatif:                                 # everything indented below is drawn inside the What-If tab
+elif page == "What-If":                          # drawn only when What-If is picked in the sidebar
     st.header("What if Dallas had held a different clearance rate?")   # big heading for the tab
     base = st.slider("Counterfactual clearance %", 30, 90, 62)         # pick a rate from 30 to 90; starts at 62
     cf = s.copy()                                # work on a copy so the cached series is never changed
@@ -111,18 +110,18 @@ with tab_whatif:                                 # everything indented below is 
                "tried less hard.")       # the honesty caption - NOT optional (slide 5). TODO squad: reword this together
 
 # ---------------------------------------------------------------------------
-# Tab 4 - Model: week 13's importances + the three careful sentences (slide 10, step 4)
+# Section 4 - Model: week 13's importances + the three careful sentences (slide 10, step 4)
 # ---------------------------------------------------------------------------
-with tab_model:                                  # everything indented below is drawn inside the Model tab
+elif page == "Model":                            # drawn only when Model is picked in the sidebar
     st.header("What predicts an unsolved case? (said carefully)")      # big heading for the tab
     imp = pd.read_csv(IMPORTANCES_CSV, index_col=0)    # index_col=0: the first column (feature names) becomes the row labels
     st.bar_chart(imp["tree_importance"].head(10))      # the decision tree's top 10 features as bars (week 13)
     st.markdown(MODEL_NOTES_MD.read_text(encoding="utf-8"))   # show week 13's writeup, which holds the three sentences
 
 # ---------------------------------------------------------------------------
-# Tab 5 - Factor: week 12's OLS regression (unemployment vs clearance), read from reports/
+# Section 5 - Factor: week 12's OLS regression (unemployment vs clearance), read from reports/
 # ---------------------------------------------------------------------------
-with tab_factor:                                 # everything indented below is drawn inside the Factor tab
+elif page == "Factor":                           # drawn only when Factor is picked in the sidebar
     st.header("Is unemployment associated with clearance? (week 12)")   # big heading for the tab
     f = pd.read_csv(FACTOR_CSV)                  # 1990-2025: year, reported, cleared, clearance, unemployment
     f["clearance_pct"] = f.clearance * 100       # percent, to match the other tabs
@@ -140,10 +139,10 @@ with tab_factor:                                 # everything indented below is 
     st.text(FACTOR_OLS.read_text(encoding="utf-8"))      # st.text keeps the fixed-width columns lined up
 
 # ---------------------------------------------------------------------------
-# Tab 6 - Data Sources: who published each dataset, what it covers, and how to cite it
+# Section 6 - Data Sources: who published each dataset, what it covers, and how to cite it
 # (details from the week 9, 11 and 12 supplements; slide 12 stretch: "sources")
 # ---------------------------------------------------------------------------
-with tab_sources:                                # everything indented below is drawn inside the Data Sources tab
+elif page == "Data Sources":                     # drawn only when Data Sources is picked in the sidebar
     st.header("Where this data comes from")      # big heading for the tab
     st.markdown("Every number in this app comes from one of four public datasets. "
                 "None of the data was typed in by hand; each file is downloaded by a script in `src/`.")   # one-line overview
