@@ -58,5 +58,5 @@ urllib3==2.8.0
 uvicorn==0.55.0
 websockets==17.4
 wrapt==2.6.0.dev1
-xlsxwriter==3.3.1
+xlsxwriter==3.2.9
 xyzservices==2026.9.1
