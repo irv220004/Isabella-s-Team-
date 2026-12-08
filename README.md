@@ -23,6 +23,7 @@ Fall 2026.
 | Factor | Is DFW unemployment associated with clearance? (OLS) | `reports/factor_merged.csv`, `reports/factor_results.csv`, `reports/factor_writeup.md` |
 | Model | What predicts an unsolved case, said carefully | `reports/feature_importances_casedb.csv`, `reports/model_notes_casedb.md` |
 | Timing | Are murders at some times of day, days of the week or police shifts solved less often? (city feed only) | `reports/timing_casedb.csv` |
+| Who & Where | Share solved by victim race, victim sex and police division (city feed only) | `reports/demographics_casedb.csv` |
 | Sources | Every dataset and API, with links | — |
 | Methods | Definitions and known limits | — |
 
@@ -35,7 +36,7 @@ The app computes nothing new. Every number in it comes from a committed file in 
 |---|---|
 | The Corrected Series | `reports/dallas_series.csv` + the Methodology section below |
 | The Reporting-Gap Audit | `reports/reporting_gap.md`, `reports/reporting_gap.csv` |
-| Disparity and Geography | `reports/dallas_map.html`, `reports/clearance_trend.png` |
+| Disparity and Geography | `reports/demographics_casedb.md`, `reports/demographics_casedb.csv`, `reports/dallas_map.html`, `reports/clearance_trend.png` |
 | The Factor Analysis | `reports/factor_writeup.md`, `reports/factor_merged.csv`, `reports/factor_ols_summary.txt` |
 | The Model | `reports/model_notes_casedb.md`, `reports/feature_importances_casedb.csv` |
 | The App | `src/app.py`, live at the URL above |
@@ -59,7 +60,7 @@ The app computes nothing new. Every number in it comes from a committed file in 
   clearance happens, even for a case from an earlier year. Used in the Series, Compare, What-If and Factor tabs and
   in `dallas_series.csv`.
 - **WaPo "closed by arrest":** arrest only. Used in the Map tab.
-- **City feed "unsolved":** `status` is Open or Suspended. Used in the Model and Timing tabs.
+- **City feed "unsolved":** `status` is Open or Suspended. Used in the Model, Timing and Who & Where tabs.
 - These are not interchangeable. Where more than one appears, the label says which.
 
 ### Known gaps
@@ -70,9 +71,11 @@ The app computes nothing new. Every number in it comes from a committed file in 
   record. We tested two. Rows are per victim, so the first is ruled out. Our counts for 2018–2024 are higher than
   the course handout's earlier fetch, so rows are added after publication, which is consistent with the second (late data entry would look the same). We could not
   test the last two. Full audit and the suspicious-year register: `reports/reporting_gap.md`.
-- WaPo coverage ends early 2017; 2017 has 45 cases.
+- WaPo coverage ends early 2017; 2017 has 45 cases. Its Dallas rows record victim race, sex and age as "Unknown"
+  on all 1,567 rows, so demographic breakdowns use the city feed instead (`reports/demographics_casedb.md`).
 - Rows quarantined: city-feed rows with impossible years (2 in the 2026-12-02 fetch, 0 in the 2026-12-08 fetch;
-  `python -m src.gap` prints the current count; excluded by the 2014–2026 filter in `src/queries.py` and `src/gap.py`); 17 city-feed rows missing premise or coordinates (dropped by `src/predict_casedb.py`);
+  `python -m src.gap` prints the current count; excluded by the 2014–2026 filter in `src/queries.py` and `src/gap.py`);
+  17 city-feed rows missing premise or coordinates (dropped by `src/predict_casedb.py`);
   0 WaPo Dallas rows missing coordinates.
 - The FRED unemployment rate covers the whole metro area, not the city of Dallas.
 - The Factor and Model tabs describe association in small samples, not cause.
@@ -92,6 +95,7 @@ From a fresh clone, in the repo root:
     python -m src.factor        # reports/factor_merged.csv, factor_results.csv, factor_ols_summary.txt
     python -m src.predict_casedb   # reports/feature_importances_casedb.csv, model_notes_casedb.md
     python -m src.timing        # reports/timing_casedb.csv
+    python -m src.demographics  # reports/demographics_casedb.csv
     python -m src.gap           # reports/reporting_gap.csv, reporting_gap_wapo.csv
     python -m src.model_check   # reports/model_stability_casedb.csv
     streamlit run src/app.py    # http://localhost:8501
