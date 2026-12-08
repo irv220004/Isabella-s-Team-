@@ -98,13 +98,18 @@ CSS = Template("""
   h2, h3, h4, h5 { font-weight: 800 !important; letter-spacing: -0.02em; color: $ink; margin-top: 0.4rem; }
   [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p { color: $muted; }
 
-  /* section buttons */
-  [data-testid="stButtonGroup"] { gap: 0.5rem; margin: 1.2rem 0 0.4rem 0; }
-  [data-testid="stButtonGroup"] button { min-height: 3.1rem; padding: 0 1.2rem; font-size: 1.02rem; font-weight: 600;
-    border: 1px solid $rule; border-radius: 4px; background: $panel; color: $ink; box-shadow: none; flex: 1 1 0; }
-  [data-testid="stButtonGroup"] button:hover { border-color: $ink; background: $panel; color: $ink; }
-  .stApp [data-testid="stButtonGroup"] button[aria-checked="true"] { background: $ink !important; border-color: $ink !important; }
-  .stApp [data-testid="stButtonGroup"] button[aria-checked="true"] * { color: $bg !important; }
+  /* choice buttons (View, Group cases by, etc.): separate rounded "pills" with breathing room, no radio dots */
+  [data-testid="stButtonGroup"] { margin: 0.3rem 0 0.9rem 0; }                      /* space above and below each row of choices */
+  [data-testid="stButtonGroup"] > div { gap: 0.75rem !important; row-gap: 0.75rem !important; }   /* space BETWEEN the pills, also when they wrap */
+  [data-testid="stButtonGroup"] button { min-height: 2.6rem; padding: 0 1.35rem; font-size: 0.95rem; font-weight: 600;   /* wider side padding so words are not squeezed */
+    border: 1px solid $rule; border-radius: 999px !important; background: transparent; color: $ink; box-shadow: none; }   /* fully rounded, outline only until chosen */
+  [data-testid="stButtonGroup"] button:hover { border-color: $ink; background: $panel; color: $ink; }   /* darker outline and faint fill on hover */
+  .stApp [data-testid="stButtonGroup"] button[aria-checked="true"],
+  .stApp [data-testid="stButtonGroup"] button[aria-pressed="true"],
+  .stApp [data-testid="stButtonGroup"] button[data-testid$$="Active"] { background: $ink !important; border-color: $ink !important; }   /* the chosen button: solid ink fill */
+  .stApp [data-testid="stButtonGroup"] button[aria-checked="true"] *,
+  .stApp [data-testid="stButtonGroup"] button[aria-pressed="true"] *,
+  .stApp [data-testid="stButtonGroup"] button[data-testid$$="Active"] * { color: $bg !important; }   /* its words in the page color so they read on the fill */
 
   /* key numbers */
   [data-testid="stMetric"] { border-left: 3px solid $ink; padding: 0.05rem 0 0.05rem 0.9rem; }
@@ -313,10 +318,13 @@ nav = st.session_state.nav                                             # the res
 if nav == "Series":
     lo, hi = int(s.year.min()), int(s.year.max())
     years = st.sidebar.slider("Years", lo, hi, (lo, hi))                 # two-handled range slider, in the sidebar under the menu
-    mode = st.radio("View", ["Clearance rate", "5-year average", "Murders reported vs cleared"], horizontal=True)
+    mode = st.pills("View", ["Clearance rate", "5-year average", "Murders reported vs cleared"],   # a row of buttons instead of radio dots
+                    default="Clearance rate", required=True)   # start on the first; required=True means one is always chosen
     show_nat = False
     if mode == "Clearance rate":
-        show_nat = st.toggle("Compare with the average U.S. police department", value=False)
+        picked = st.pills("U.S. comparison", ["Compare with the average U.S. police department"],   # a single on/off button (replaces the switch)
+                          selection_mode="multi", label_visibility="collapsed")   # "multi" lets a second click turn it off; no label above it
+        show_nat = bool(picked)                                          # picked is a list: empty = off, one item = on
 
     d = s.copy()
     d["rate_pct"] = d.clearance * 100
@@ -505,7 +513,8 @@ if nav == "What-If":
 if nav == "Factor":
     st.subheader("Does unemployment move with clearance?")
     res_all = load_factor_results()
-    lag = st.radio("Unemployment measured", ["Same year", "Prior year (lag 1)"], horizontal=True)
+    lag = st.pills("Unemployment measured", ["Same year", "Prior year (lag 1)"],   # buttons instead of radio dots
+                   default="Same year", required=True)       # starts on "Same year" and can't be left empty
     res = res_all.loc["same_year" if lag == "Same year" else "lag1"]       # numbers computed by src/factor.py, not here
     f = load_factor().copy()
     f["rate_pct"] = f.clearance * 100
@@ -564,7 +573,8 @@ if nav == "Model":
     st.altair_chart(style((dots + base_rule + base_text).properties(padding={"top": 22}), 200), width="stretch")
 
     chart_head("What the models leaned on", "Top 10 features. Pick a model below.")
-    which = st.radio("Show", ["Decision tree (importance)", "Logistic regression (direction)"], horizontal=True)
+    which = st.pills("Show", ["Decision tree (importance)", "Logistic regression (direction)"],   # buttons instead of radio dots
+                     default="Decision tree (importance)", required=True)   # starts on the decision tree and can't be left empty
     imp = pd.read_csv(IMPORTANCES_CSV, index_col=0).rename_axis("feature").reset_index()
     if which.startswith("Decision"):
         top = imp.nlargest(10, "tree_importance")
@@ -596,7 +606,8 @@ if nav == "Timing":
     st.subheader("Does it matter when a murder happens?")
     st.write("The usual story: a killing at 2 a.m. on a weekend has fewer sober witnesses and a tired shift on duty, "
              "so it should be harder to solve. Here is what Dallas police records say.")
-    view = st.radio("Group cases by", ["Time of day", "Day of week", "Police shift"], horizontal=True)
+    view = st.pills("Group cases by", ["Time of day", "Day of week", "Police shift"],   # buttons instead of radio dots
+                    default="Time of day", required=True)    # starts on time of day and can't be left empty
     v = t[t.view == view].sort_values("order")
     p = float(v.p_value.iloc[0])
     hi_row, lo_row = v.loc[v.rate.idxmax()], v.loc[v.rate.idxmin()]
