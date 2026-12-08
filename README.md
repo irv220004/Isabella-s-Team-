@@ -94,6 +94,17 @@ From a fresh clone, in the repo root:
 The city feed is revised after publication, so a later `fetch_city` gives slightly different counts than the
 committed files (see `reports/reporting_gap.md`).
 
+## Team
+
+| Name | GitHub |
+|---|---|
+| Isabella Veliyathumally | irv220004 |
+| Juan Arreola | juanarr3 |
+| Mustafa Hasnain | mustafahasnain006 |
+| Adrian Obaitan | aobaitan2 |
+
+ITSS/OPRE 3312, Fall 2026, Professor Chris Franson.
+
 ## Ground rules
 
 Aggregate analysis only. Real victims are in these files, so no names appear in any chart, table or commit.
