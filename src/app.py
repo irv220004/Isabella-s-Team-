@@ -35,15 +35,37 @@ st.set_page_config(page_title="The Dallas Clearance Project", layout="wide")   #
 st.markdown("""
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap');
-  .block-container { padding-top: 2.2rem; max-width: 1180px; }
-  h1, h2, h3, .finding, [data-testid="stHeading"] * { font-family: 'Source Serif 4', Georgia, serif !important; }
-  h1 { font-weight: 600; letter-spacing: -0.015em; margin-bottom: 0.1rem; }
-  h2, h3 { font-weight: 600; }
-  .finding { font-size: 1.4rem; line-height: 1.5; max-width: 52rem; color: #0b0b0b; margin: 0.6rem 0 1.2rem 0; }
-  .finding b { color: #2a78d6; }
-  [data-testid="stMetricValue"] { font-size: 2rem; }
-  [data-testid="stMetricLabel"] p { color: #52514e; }
-  button[data-baseweb="tab"] { font-size: 1rem; }
+  :root { --ink:#0b0b0b; --muted:#52514e; --rule:#e4e3df; --panel:#f3f2ef; --blue:#2a78d6; --orange:#eb6834; }
+  #MainMenu, footer, [data-testid="stDecoration"] { visibility: hidden; }
+  header[data-testid="stHeader"] { background: transparent; }
+  .block-container { padding-top: 1.4rem; padding-bottom: 3rem; max-width: 1120px; }
+  h1, h2, h3, .finding, .chart-title, [data-testid="stHeading"] * { font-family: 'Source Serif 4', Georgia, serif !important; }
+  h1 { font-weight: 600; font-size: 2.6rem; letter-spacing: -0.02em; line-height: 1.1; margin: 0 0 0.35rem 0; padding: 0; }
+  h2, h3 { font-weight: 600; letter-spacing: -0.01em; margin-top: 0.4rem; }
+  [data-testid="stCaptionContainer"] { color: var(--muted); }
+  .finding { font-size: 1.35rem; line-height: 1.55; max-width: 50rem; color: var(--ink); margin: 0.9rem 0 1.6rem 0; }
+  .finding b { color: var(--blue); font-weight: 600; }
+
+  /* key numbers: quiet stat blocks, a thin rule on the left */
+  [data-testid="stMetric"] { border-left: 2px solid var(--rule); padding: 0.1rem 0 0.1rem 0.9rem; }
+  [data-testid="stMetricLabel"] p { color: var(--muted); font-size: 0.82rem; letter-spacing: 0.02em; }
+  [data-testid="stMetricValue"] { font-size: 2.1rem; font-weight: 500; line-height: 1.15; }
+  [data-testid="stMetricDelta"] { font-size: 0.8rem; }
+
+  /* tabs: understated, generous spacing */
+  [data-baseweb="tab-list"] { gap: 1.6rem; border-bottom: 1px solid var(--rule); margin-top: 1.6rem; }
+  button[data-baseweb="tab"] { font-size: 0.98rem; padding: 0.7rem 0; background: transparent; }
+  [data-baseweb="tab-panel"] { padding-top: 1.4rem; }
+
+  /* chart headings and panels */
+  .chart-title { font-size: 1.12rem; font-weight: 600; margin: 1.2rem 0 0.05rem 0; color: var(--ink); }
+  .chart-sub { font-size: 0.86rem; color: var(--muted); margin: 0 0 0.3rem 0; }
+  [data-testid="stAlert"] { border-radius: 3px; background: var(--panel); border: 0; border-left: 3px solid var(--orange); color: var(--ink); }
+  [data-testid="stExpander"] { border: 1px solid var(--rule); border-radius: 3px; background: transparent; }
+  [data-testid="stDataFrame"] { border-radius: 3px; }
+  table { font-size: 0.92rem; }
+  hr { border-color: var(--rule); }
+  .site-foot { margin-top: 2.6rem; padding-top: 1rem; border-top: 1px solid var(--rule); font-size: 0.82rem; color: var(--muted); }
 </style>
 """, unsafe_allow_html=True)                     # small typography pass; Streamlit's own theme is in .streamlit/config.toml
 
@@ -67,6 +89,12 @@ def style(chart: alt.Chart, height: int = 380) -> alt.Chart:
             .configure_axis(gridColor=GRID, domainColor=GRID, tickColor=GRID,
                             labelColor=MUTED, titleColor=MUTED, labelFontSize=12, titleFontSize=12)
             .configure_legend(labelColor=INK, titleColor=MUTED, labelFontSize=12, orient="top"))
+
+
+def chart_head(title: str, sub: str = "") -> None:
+    """A descriptive heading above a chart: what is plotted, in what unit, from where."""
+    st.markdown(f'<p class="chart-title">{title}</p>' + (f'<p class="chart-sub">{sub}</p>' if sub else ""),
+                unsafe_allow_html=True)
 
 
 s = load_series()                                # s = the series table, used by several tabs
@@ -156,6 +184,10 @@ with tab_series:
         ).transform_filter(nearest)
         chart = alt.layer(*layers, dots, pick, rule)
 
+    heads = {"Clearance rate": ("Share of Dallas murders cleared, by year", "Murders cleared divided by murders reported that year. Hover for the counts."),
+             "5-year average": ("Clearance rate, smoothed over five years", "Centered 5-year average (blue) over the yearly rate (grey)."),
+             "Murders reported vs cleared": ("Murders reported and cleared per year", "Counts, Dallas Police Department.")}
+    chart_head(*heads[mode])
     st.altair_chart(style(chart), width="stretch")
     st.markdown("**Suspicious year:** 2017 - clearance jumps to 80% in one year (the biggest rise in the series), "
                 "then falls to 40% in 2018 (the biggest drop). Consistent with a backlog being cleared at once "
@@ -196,6 +228,7 @@ with tab_whatif:
         color=alt.Color("series:N", title=None, scale=alt.Scale(domain=cdom, range=[BLUE, ORANGE])),
         strokeDash=alt.StrokeDash("series:N", title=None, scale=alt.Scale(domain=cdom, range=[[1, 0], [6, 4]])),
         tooltip=[alt.Tooltip("year:Q", format="d"), "series:N", alt.Tooltip("rate_pct:Q", title="%", format=".0f")])
+    chart_head("Actual clearance rate against the rate you chose", "Dashed orange line = the counterfactual.")
     st.altair_chart(style(wi, 320), width="stretch")
     st.caption("A model, not a promise. It assumes the clearance rate is a dial and nothing else changes. "
                "It describes what outcomes would have been if rates had matched - not that anyone "
@@ -229,6 +262,7 @@ with tab_factor:
                  alt.Tooltip("rate_pct:Q", title="Clearance %", format=".0f")])
     line = alt.Chart(f).transform_regression("x", "rate_pct").mark_line(color=ORANGE, strokeWidth=2.5).encode(
         x="x:Q", y="rate_pct:Q")
+    chart_head("Clearance rate against unemployment, 1990-2025", "One dot per year, darker = more recent. Orange line = least-squares fit.")
     st.altair_chart(style(sc + line, 380), width="stretch")
     verdict = ("not distinguishable from zero at the 5% level" if fit.pvalues["x"] >= 0.05
                else "only barely below the 5% line, and one of just two models we ran")
@@ -255,9 +289,10 @@ with tab_model:
                           ).mark_rule(color=ORANGE, strokeDash=[5, 4], strokeWidth=2).encode(x="x:Q")
     base_text = alt.Chart(pd.DataFrame({"x": [BASELINE], "t": ["baseline 0.500"]})).mark_text(
         color=ORANGE, align="left", dx=6, dy=-62, fontWeight="bold").encode(x="x:Q", text="t:N")
+    chart_head("Accuracy on cases the models had not seen", "The dashed line is the score from always guessing the majority outcome.")
     st.altair_chart(style((dots + base_rule + base_text).properties(padding={"top": 22}), 200), width="stretch")
 
-    st.markdown("##### What the models leaned on")
+    chart_head("What the models leaned on", "Top 10 features. Pick a model below.")
     which = st.radio("Show", ["Decision tree (importance)", "Logistic regression (direction)"], horizontal=True)
     imp = pd.read_csv(IMPORTANCES_CSV, index_col=0).rename_axis("feature").reset_index()
     if which.startswith("Decision"):
@@ -369,3 +404,7 @@ year, so one year's rate can exceed 100% or jump when old cases close.
 **Ground rules:** aggregate analysis only. Real victims are in these files, so no names appear in any chart,
 table or commit.
 """)
+
+st.markdown('<div class="site-foot">Data: FBI Uniform Crime Report via the Murder Accountability Project, Washington Post, '
+            'FRED, Dallas OpenData. Aggregate analysis only; no victim names appear anywhere in this app. '
+            'ITSS/OPRE 3312, Isabella\'s Team.</div>', unsafe_allow_html=True)
