@@ -51,7 +51,41 @@ CSS = Template("""
   .block-container { padding-top: 1.2rem; padding-bottom: 3rem; max-width: 1120px; }
   /* sidebar navigation: the page's own panel color in both modes, so light text never sits on a light sidebar */
   [data-testid="stSidebar"] { background: $panel; border-right: 1px solid $rule; }
-  [data-testid="stSidebar"] [data-testid="stRadio"] label p { font-size: 1.02rem; font-weight: 600; color: $ink; }
+
+  /* ---- sidebar hide/show button: one clean "panel" icon, always visible ----
+     Streamlit already has a collapse arrow (inside the sidebar) and an expand arrow (top-left when collapsed).
+     We keep that built-in behavior but restyle both buttons so they are easy to find and look like part of the page. */
+  button[aria-label="Collapse sidebar"], button[aria-label="Expand sidebar"] {   /* the two built-in buttons, found by their labels */
+    opacity: 1 !important; visibility: visible !important;   /* Streamlit hides the close arrow until you hover the sidebar; always show it */
+    display: flex; align-items: center; justify-content: center;   /* center the icon inside the button */
+    position: relative;                                       /* lets the icon below be placed relative to this button */
+    width: 2.4rem; height: 2.4rem; padding: 0;               /* a comfortable square tap target */
+    border: 0; border-radius: 6px;                            /* no outline (it made the icon look off-center); soft corners for the hover fill */
+    background: transparent; box-shadow: none; }              /* no box until you hover, no drop shadow */
+  button[aria-label="Collapse sidebar"]:hover, button[aria-label="Expand sidebar"]:hover { background: $rule; }   /* faint fill on hover so it still feels clickable */
+  button[aria-label="Collapse sidebar"] [data-testid="stIconMaterial"],
+  button[aria-label="Expand sidebar"] [data-testid="stIconMaterial"] { display: none !important; }   /* hide Streamlit's default double-arrow glyph */
+  button[aria-label="Collapse sidebar"]::before, button[aria-label="Expand sidebar"]::before {   /* draw our own icon instead */
+    content: ""; display: block; width: 1.3rem; height: 1.3rem;   /* an empty box the size of the icon */
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);   /* pin its center to the button's center, whatever else is inside */
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='$ink_url' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='M9 3v18'/%3E%3C/svg%3E") center / contain no-repeat; }   /* a rounded square with a divider line = "side panel"; stroke color is the page ink color for this mode */
+
+  /* ---- sidebar menu: plain buttons instead of radio bullets ---- */
+  .nav-label { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+    color: $muted; margin: 0.2rem 0 0.4rem 0.2rem; }           /* the small "GO TO" heading above the menu */
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"],
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-primary"] {   /* every menu button (not the hide/show one) */
+    min-height: 2.6rem; padding: 0 0.9rem; border: 0; border-radius: 6px; box-shadow: none;   /* roomy, borderless, soft corners */
+    font-size: 1.02rem; font-weight: 600; }                    /* same type size as the old menu */
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"] { background: transparent; }   /* sections you are NOT on: no fill */
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"] * { color: $ink !important; }  /* ink-colored label */
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"]:hover { background: $rule; }   /* subtle highlight on hover */
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-primary"] { background: $ink; }            /* the section you ARE on: solid ink fill */
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-primary"] * { color: $bg !important; }     /* label in the page background color so it reads on the fill */
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"] div,
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-primary"] div { width: 100%; justify-content: flex-start; }   /* stretch the label area... */
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"] p,
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-primary"] p { text-align: left; }          /* ...and left-align the words */
 
   /* masthead: heavy rule on top, title in a newspaper gothic */
   .masthead { border-top: 6px solid $ink; border-bottom: 1px solid $ink; padding: 0.7rem 0 0.8rem 0; margin-bottom: 0.4rem; }
@@ -126,7 +160,8 @@ def apply_theme(dark: bool) -> dict:
     """Return the palette for this mode and inject the page CSS for it."""
     pal = PALETTES["dark" if dark else "light"]
     extra = Template(DARK_EXTRA).substitute(pal) if dark else ""
-    st.markdown(CSS.substitute(pal, dark_extra=extra), unsafe_allow_html=True)
+    ink_url = pal["ink"].replace("#", "%23")             # a "#" would break the icon's data: web address, so write it as %23
+    st.markdown(CSS.substitute(pal, dark_extra=extra, ink_url=ink_url), unsafe_allow_html=True)   # fill every $name in the CSS and inject it
     return pal
 
 
@@ -245,7 +280,18 @@ k3.metric(f"Lowest ({int(low.year)})", f"{low.clearance:.0%}")
 k4.metric(f"Murders reported ({int(last.year)})", f"{int(last.reported):,}")
 
 NAV = ["Series", "Compare", "Map", "What-If", "Factor", "Model", "Timing", "Sources", "Methods"]
-nav = st.sidebar.radio("Go to", NAV, key="nav")                       # sidebar menu on the left; only the chosen section is drawn
+if "nav" not in st.session_state:                                      # very first visit: no section chosen yet
+    st.session_state.nav = NAV[0]                                      # start on "Series" (the first name in the list)
+st.sidebar.markdown('<p class="nav-label">Go to</p>', unsafe_allow_html=True)   # small heading above the menu (styled by .nav-label)
+for name in NAV:                                                       # one button per section, top to bottom
+    is_current = st.session_state.nav == name                          # True for the section being shown right now
+    clicked = st.sidebar.button(name, key=f"nav_{name}",               # a button in the sidebar; the key keeps each button distinct
+                                type="primary" if is_current else "secondary",   # "primary" = highlighted (current); "secondary" = plain
+                                use_container_width=True)              # stretch to the full sidebar width so it is easy to click
+    if clicked:                                                        # the person just pressed this button
+        st.session_state.nav = name                                    # remember it as the chosen section
+        st.rerun()                                                     # redraw now so the highlight and the page both update at once
+nav = st.session_state.nav                                             # the rest of the app compares this value (if nav == "Series": ...)
 
 # ---------------------------------------------------------------------------
 # Tab 1 - Series: annotated, hoverable trend with three views
