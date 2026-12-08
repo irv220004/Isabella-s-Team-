@@ -6,6 +6,8 @@ transforms: rolling averages, a live OLS fit for the Factor tab, chart layout).
 """
 from pathlib import Path                         # builds file paths that work on any computer (week 8)
 
+from string import Template                      # fills $names in the CSS block
+
 import altair as alt                             # declarative charts: hover, annotations, layers
 import numpy as np                               # sign tests for the logistic-coefficient chart
 import pandas as pd                              # the DataFrame library - reads our CSVs
@@ -26,48 +28,103 @@ PARTIAL_YEAR = 2025                              # still being reported (MAP upd
 MODEL_SCORES = {"Logistic regression": 0.493, "Decision tree": 0.531, "Neural net (MLP)": 0.510}
 BASELINE = 0.500                                 # always guessing the majority class
 
-# Colors: slots 1-2 of a validated categorical palette (blue, orange), plus neutrals. Light surface only.
-BLUE, ORANGE = "#2a78d6", "#eb6834"
-INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
+# Two themes. Chart colors are slots 1-2 of a palette checked with the dataviz validator against each surface
+# (light #f4efe5, dark #1c1a17): lightness band, chroma, color-blind separation and 3:1 contrast all pass.
+PALETTES = {
+    "light": dict(bg="#f4efe5", panel="#ebe4d5", rule="#d6cdb9", ink="#1a1612", muted="#5c554a",
+                  blue="#2b63a8", orange="#c2461f", ramp=["#cfdcee", "#1b4478"], band=0.14),
+    "dark":  dict(bg="#1c1a17", panel="#26231f", rule="#3a352e", ink="#f1ece2", muted="#b3ab9c",
+                  blue="#5b93d9", orange="#dd7050", ramp=["#2d4260", "#9cc5f2"], band=0.24),
+}
 
 st.set_page_config(page_title="The Dallas Clearance Project", layout="wide")   # browser-tab title + full width
 
-st.markdown("""
+CSS = Template("""
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap');
-  :root { --ink:#0b0b0b; --muted:#52514e; --rule:#e4e3df; --panel:#f3f2ef; --blue:#2a78d6; --orange:#eb6834; }
-  #MainMenu, footer, [data-testid="stDecoration"] { visibility: hidden; }
+  @import url('https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;800&display=swap');
+  html, body, .stApp, .stApp *:not([data-testid="stIconMaterial"]):not(code):not(pre) {
+    font-family: 'Libre Franklin', 'Helvetica Neue', Arial, sans-serif !important; }
+  .stApp { background: $bg; }
   header[data-testid="stHeader"] { background: transparent; }
-  .block-container { padding-top: 1.4rem; padding-bottom: 3rem; max-width: 1120px; }
-  h1, h2, h3, .finding, .chart-title, [data-testid="stHeading"] * { font-family: 'Source Serif 4', Georgia, serif !important; }
-  h1 { font-weight: 600; font-size: 2.6rem; letter-spacing: -0.02em; line-height: 1.1; margin: 0 0 0.35rem 0; padding: 0; }
-  h2, h3 { font-weight: 600; letter-spacing: -0.01em; margin-top: 0.4rem; }
-  [data-testid="stCaptionContainer"] { color: var(--muted); }
-  .finding { font-size: 1.35rem; line-height: 1.55; max-width: 50rem; color: var(--ink); margin: 0.9rem 0 1.6rem 0; }
-  .finding b { color: var(--blue); font-weight: 600; }
+  #MainMenu, footer, [data-testid="stDecoration"] { visibility: hidden; }
+  .block-container { padding-top: 1.2rem; padding-bottom: 3rem; max-width: 1120px; }
 
-  /* key numbers: quiet stat blocks, a thin rule on the left */
-  [data-testid="stMetric"] { border-left: 2px solid var(--rule); padding: 0.1rem 0 0.1rem 0.9rem; }
-  [data-testid="stMetricLabel"] p { color: var(--muted); font-size: 0.82rem; letter-spacing: 0.02em; }
-  [data-testid="stMetricValue"] { font-size: 2.1rem; font-weight: 500; line-height: 1.15; }
+  /* masthead: heavy rule on top, title in a newspaper gothic */
+  .masthead { border-top: 6px solid $ink; border-bottom: 1px solid $ink; padding: 0.7rem 0 0.8rem 0; margin-bottom: 0.4rem; }
+  .masthead h1 { font-weight: 800; font-size: 2.7rem; letter-spacing: -0.035em; line-height: 1.02; margin: 0; padding: 0; color: $ink; }
+  .masthead p { margin: 0.4rem 0 0 0; color: $muted; font-size: 0.9rem; letter-spacing: 0.01em; }
+  .finding { font-size: 1.3rem; line-height: 1.5; max-width: 48rem; color: $ink; margin: 1rem 0 1.4rem 0; font-weight: 500; }
+  .finding b { color: $blue; font-weight: 800; }
+  h2, h3, h4, h5 { font-weight: 800 !important; letter-spacing: -0.02em; color: $ink; margin-top: 0.4rem; }
+  [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p { color: $muted; }
+
+  /* section buttons */
+  [data-testid="stButtonGroup"] { gap: 0.5rem; margin: 1.2rem 0 0.4rem 0; }
+  [data-testid="stButtonGroup"] button { min-height: 3.1rem; padding: 0 1.2rem; font-size: 1.02rem; font-weight: 600;
+    border: 1px solid $rule; border-radius: 4px; background: $panel; color: $ink; box-shadow: none; flex: 1 1 0; }
+  [data-testid="stButtonGroup"] button:hover { border-color: $ink; background: $panel; color: $ink; }
+  .stApp [data-testid="stButtonGroup"] button[aria-checked="true"] { background: $ink !important; border-color: $ink !important; }
+  .stApp [data-testid="stButtonGroup"] button[aria-checked="true"] * { color: $bg !important; }
+
+  /* key numbers */
+  [data-testid="stMetric"] { border-left: 3px solid $ink; padding: 0.05rem 0 0.05rem 0.9rem; }
+  [data-testid="stMetricLabel"] p { color: $muted; font-size: 0.8rem; letter-spacing: 0.03em; text-transform: uppercase; font-weight: 500; }
+  [data-testid="stMetricValue"] { font-size: 2.2rem; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
   [data-testid="stMetricDelta"] { font-size: 0.8rem; }
 
-  /* tabs: understated, generous spacing */
-  [data-baseweb="tab-list"] { gap: 1.6rem; border-bottom: 1px solid var(--rule); margin-top: 1.6rem; }
-  button[data-baseweb="tab"] { font-size: 0.98rem; padding: 0.7rem 0; background: transparent; }
-  [data-baseweb="tab-panel"] { padding-top: 1.4rem; }
-
-  /* chart headings and panels */
-  .chart-title { font-size: 1.12rem; font-weight: 600; margin: 1.2rem 0 0.05rem 0; color: var(--ink); }
-  .chart-sub { font-size: 0.86rem; color: var(--muted); margin: 0 0 0.3rem 0; }
-  [data-testid="stAlert"] { border-radius: 3px; background: var(--panel); border: 0; border-left: 3px solid var(--orange); color: var(--ink); }
-  [data-testid="stExpander"] { border: 1px solid var(--rule); border-radius: 3px; background: transparent; }
-  [data-testid="stDataFrame"] { border-radius: 3px; }
-  table { font-size: 0.92rem; }
-  hr { border-color: var(--rule); }
-  .site-foot { margin-top: 2.6rem; padding-top: 1rem; border-top: 1px solid var(--rule); font-size: 0.82rem; color: var(--muted); }
+  .chart-title { font-size: 1.12rem; font-weight: 800; letter-spacing: 0; margin: 1.3rem 0 0.1rem 0; color: $ink; }
+  .chart-sub { font-size: 0.86rem; color: $muted; margin: 0 0 0.3rem 0; }
+  [data-testid="stAlert"] { border-radius: 3px; background: $panel; border: 0; border-left: 4px solid $orange; }
+  [data-testid="stExpander"] { border: 1px solid $rule; border-radius: 3px; background: transparent; }
+  [data-testid="stDownloadButton"] button { border: 1px solid $ink; border-radius: 3px; background: transparent; color: $ink; font-weight: 600; }
+  .scroll-table { overflow: auto; border: 1px solid $rule; border-radius: 3px; }
+  .scroll-table table { width: 100%; border-collapse: collapse; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+  .scroll-table th { position: sticky; top: 0; background: $panel; text-align: right; padding: 0.4rem 0.7rem; border-bottom: 1px solid $ink; }
+  .scroll-table td { text-align: right; padding: 0.3rem 0.7rem; border-bottom: 1px solid $rule; }
+  .stApp table { font-size: 0.92rem; border-color: $rule; }
+  .stApp th, .stApp td { border-color: $rule !important; }
+  .stApp a { color: $blue; }
+  hr { border-color: $rule; }
+  .site-foot { margin-top: 2.6rem; padding-top: 1rem; border-top: 1px solid $ink; font-size: 0.82rem; color: $muted; }
+  $dark_extra
 </style>
-""", unsafe_allow_html=True)                     # small typography pass; Streamlit's own theme is in .streamlit/config.toml
+""")
+
+DARK_EXTRA = """
+  .stApp, .stApp p, .stApp li, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp strong,
+  .stApp td, .stApp th, .stApp summary, [data-testid="stMetricValue"], [data-testid="stMetricDelta"],
+  [data-testid="stWidgetLabel"] p, [data-testid="stRadio"] label p, [data-testid="stSlider"] label p { color: $ink; }
+  [data-testid="stTickBarMin"], [data-testid="stTickBarMax"] { color: $muted; }
+  [data-testid="stSliderThumbValue"] { color: $blue; }
+  [data-testid="stMetricDelta"] { background: $panel; }
+  [data-testid="stExpander"] summary:hover { color: $blue; }
+  [data-testid="stAlert"] p { color: $ink; }
+  .stApp iframe { filter: brightness(0.82) contrast(1.05); }
+"""
+
+
+def apply_theme(dark: bool) -> dict:
+    """Return the palette for this mode and inject the page CSS for it."""
+    pal = PALETTES["dark" if dark else "light"]
+    extra = Template(DARK_EXTRA).substitute(pal) if dark else ""
+    st.markdown(CSS.substitute(pal, dark_extra=extra), unsafe_allow_html=True)
+    return pal
+
+
+try:                                                   # start in whatever the viewer's browser/OS prefers
+    prefers_dark = st.context.theme.type == "dark"
+except Exception:
+    prefers_dark = False
+
+_pad, head_r = st.columns([6, 1.2])
+with head_r:
+    dark = st.toggle("Dark mode", value=prefers_dark, key="dark_mode")
+PAL = apply_theme(dark)
+BLUE, ORANGE, INK, MUTED, GRID = PAL["blue"], PAL["orange"], PAL["ink"], PAL["muted"], PAL["rule"]
+st.markdown('<div class="masthead"><h1>The Dallas Clearance Project</h1>'
+            '<p>A 60-year audit of how often Dallas police clear murders &nbsp;·&nbsp; ITSS/OPRE 3312 &nbsp;·&nbsp; '
+            "Isabella's Team</p></div>", unsafe_allow_html=True)
+
 
 
 @st.cache_data                                   # read each CSV once, then reuse it on every rerun
@@ -85,9 +142,10 @@ def load_factor() -> pd.DataFrame:
 def style(chart: alt.Chart, height: int = 380) -> alt.Chart:
     """One look for every chart: quiet grid, no frame, readable axis text."""
     return (chart.properties(height=height)
+            .configure(background="transparent", font="Libre Franklin")
             .configure_view(stroke=None)
             .configure_axis(gridColor=GRID, domainColor=GRID, tickColor=GRID,
-                            labelColor=MUTED, titleColor=MUTED, labelFontSize=12, titleFontSize=12)
+                            labelColor=MUTED, titleColor=MUTED, labelFontSize=12, titleFontSize=12, labelLimit=220)
             .configure_legend(labelColor=INK, titleColor=MUTED, labelFontSize=12, orient="top"))
 
 
@@ -103,8 +161,6 @@ full = s[s.year != PARTIAL_YEAR]                 # complete years only, for head
 # ---------------------------------------------------------------------------
 # Header: title, the finding in one sentence, four key numbers
 # ---------------------------------------------------------------------------
-st.title("The Dallas Clearance Project")
-st.caption("A 60-year audit of how often Dallas police clear murders · ITSS/OPRE 3312 · Isabella's Team")
 
 first, last = full.iloc[0], full.iloc[-1]
 peak, low = full.loc[full.clearance.idxmax()], full.loc[full.clearance.idxmin()]
@@ -119,15 +175,16 @@ k1.metric(f"Peak ({int(peak.year)})", f"{peak.clearance:.0%}")
 k2.metric(f"Latest full year ({int(last.year)})", f"{last.clearance:.0%}",
           f"{(last.clearance - full.clearance.mean()) * 100:+.0f} pts vs 60-yr average", delta_color="off")
 k3.metric(f"Lowest ({int(low.year)})", f"{low.clearance:.0%}")
-k4.metric("Murders reported, latest full year", f"{int(last.reported):,}")
+k4.metric(f"Murders reported ({int(last.year)})", f"{int(last.reported):,}")
 
-tab_series, tab_map, tab_whatif, tab_factor, tab_model, tab_sources, tab_methods = st.tabs(
-    ["Series", "Map", "What-If", "Factor", "Model", "Sources", "Methods"])
+NAV = ["Series", "Map", "What-If", "Factor", "Model", "Sources", "Methods"]
+nav = st.segmented_control("Section", NAV, default="Series", required=True, key="nav", width="stretch",
+                           label_visibility="collapsed")                  # real buttons; the active one cannot be un-clicked
 
 # ---------------------------------------------------------------------------
 # Tab 1 - Series: annotated, hoverable trend with three views
 # ---------------------------------------------------------------------------
-with tab_series:
+if nav == "Series":
     lo, hi = int(s.year.min()), int(s.year.max())
     c1, c2 = st.columns([2, 3])
     years = c1.slider("Years", lo, hi, (lo, hi))                         # a two-handled range slider
@@ -166,7 +223,7 @@ with tab_series:
                 x=xax, y=alt.Y("rate_pct:Q", scale=alt.Scale(domain=[0, 100]))))
         if 2016.5 >= years[0] and 2018.5 <= years[1] + 1 and mode == "Clearance rate":
             band = pd.DataFrame({"a": [2016.5], "b": [2018.5]})         # the 2017 spike and 2018 drop
-            layers.append(alt.Chart(band).mark_rect(color=ORANGE, opacity=0.14).encode(x="a:Q", x2="b:Q"))
+            layers.append(alt.Chart(band).mark_rect(color=ORANGE, opacity=PAL["band"]).encode(x="a:Q", x2="b:Q"))
             note = pd.DataFrame({"x": [2016.2], "y": [96], "t": ["2017: 80%, then 2018: 40%"]})
             layers.append(alt.Chart(note).mark_text(align="right", color=ORANGE, fontWeight="bold", fontSize=12)
                           .encode(x="x:Q", y="y:Q", text="t:N"))
@@ -194,13 +251,15 @@ with tab_series:
                 "or a reporting change, not a one-year change in policing. "
                 f"{PARTIAL_YEAR} (dashed) is a partial year and is still being reported.")
     with st.expander("View the data table / download"):
-        st.dataframe(s.assign(clearance=s.clearance.round(3)), hide_index=True, width="stretch")
+        tbl = s.assign(clearance=s.clearance.round(3), cleared=s.cleared.astype(int))
+        st.markdown('<div class="scroll-table" style="max-height:340px">' + tbl.to_html(index=False, border=0) + "</div>",
+                    unsafe_allow_html=True)
         st.download_button("Download dallas_series.csv", s.to_csv(index=False), "dallas_series.csv", "text/csv")
 
 # ---------------------------------------------------------------------------
 # Tab 2 - Map: week 10's folium map, shown not rewritten
 # ---------------------------------------------------------------------------
-with tab_map:
+if nav == "Map":
     components.html(MAP_HTML.read_text(encoding="utf-8"), height=620, scrolling=False)
     st.caption("1,567 Dallas homicides, 2007-2017. Orange = open / no arrest. Source: Washington Post. "
                "Aggregate view only - no victim names appear anywhere in this app.")
@@ -208,7 +267,7 @@ with tab_map:
 # ---------------------------------------------------------------------------
 # Tab 3 - What-If: actual vs a chosen clearance rate
 # ---------------------------------------------------------------------------
-with tab_whatif:
+if nav == "What-If":
     st.subheader("What if Dallas had held a different clearance rate?")
     base = st.slider("Counterfactual clearance rate (%)", 30, 90, 62)
     cf = s.copy()
@@ -237,7 +296,7 @@ with tab_whatif:
 # ---------------------------------------------------------------------------
 # Tab 4 - Factor: does unemployment move with clearance? (week 12)
 # ---------------------------------------------------------------------------
-with tab_factor:
+if nav == "Factor":
     st.subheader("Does unemployment move with clearance?")
     st.write("We hypothesized that higher Dallas-area unemployment goes with **lower** clearance. "
              "Here is what 36 years of data say.")
@@ -254,10 +313,10 @@ with tab_factor:
     c.metric("R²", f"{fit.rsquared:.2f}")
     d4.metric("Years (n)", f"{int(fit.nobs)}")
 
-    sc = alt.Chart(f).mark_point(filled=True, size=90, stroke="white", strokeWidth=1.2).encode(
+    sc = alt.Chart(f).mark_point(filled=True, size=90, stroke=PAL["bg"], strokeWidth=1.2).encode(
         x=alt.X("x:Q", title="Unemployment rate, DFW area (%)", scale=alt.Scale(zero=False)),
         y=alt.Y("rate_pct:Q", title="Clearance rate (%)", scale=alt.Scale(domain=[20, 100])),
-        color=alt.Color("year:Q", title="Year", scale=alt.Scale(scheme="blues"), legend=alt.Legend(format="d")),
+        color=alt.Color("year:Q", title="Year", scale=alt.Scale(range=PAL["ramp"]), legend=alt.Legend(format="d")),
         tooltip=[alt.Tooltip("year:Q", format="d"), alt.Tooltip("x:Q", title="Unemployment %", format=".1f"),
                  alt.Tooltip("rate_pct:Q", title="Clearance %", format=".0f")])
     line = alt.Chart(f).transform_regression("x", "rate_pct").mark_line(color=ORANGE, strokeWidth=2.5).encode(
@@ -276,7 +335,7 @@ with tab_factor:
 # ---------------------------------------------------------------------------
 # Tab 5 - Model: what predicts an unsolved case, said carefully (week 13)
 # ---------------------------------------------------------------------------
-with tab_model:
+if nav == "Model":
     st.subheader("What predicts an unsolved case? (said carefully)")
     st.write("Short answer: **not much.** Every model lands within a few points of a coin flip on cases it had not seen.")
 
@@ -319,7 +378,7 @@ with tab_model:
 # ---------------------------------------------------------------------------
 # Tab 6 - Sources: where every number comes from
 # ---------------------------------------------------------------------------
-with tab_sources:
+if nav == "Sources":
     st.subheader("Where the data comes from")
     st.write("Four public sources. Each row says who publishes it, what we took from it, and which tab it feeds.")
     SOURCES = pd.DataFrame([
@@ -367,9 +426,10 @@ with tab_sources:
          "Called by": "src/casemap.py", "Docs": "https://www.openstreetmap.org/copyright",
          "Endpoint": "https://www.openstreetmap.org/"},
     ])
-    st.dataframe(ENDPOINTS, hide_index=True, width="stretch", column_config={
-        "Docs": st.column_config.LinkColumn("Docs", display_text="Docs"),
-        "Endpoint": st.column_config.LinkColumn("Endpoint", display_text="Open")})
+    erows = ["| Name | Type | Called by | Docs | Endpoint |", "|---|---|---|---|---|"]
+    for r in ENDPOINTS.itertuples(index=False):
+        erows.append(f"| **{r[0]}** | {r[1]} | `{r[2]}` | [Docs]({r[3]}) | [Open]({r[4]}) |")
+    st.markdown("\n".join(erows))
     st.caption("API keys and tokens live in a local `.env` file and are never committed to the repository.")
 
     st.markdown("##### Code that builds each file")
@@ -386,7 +446,7 @@ with tab_sources:
 # ---------------------------------------------------------------------------
 # Tab 7 - Methods: definitions, sources, rules
 # ---------------------------------------------------------------------------
-with tab_methods:
+if nav == "Methods":
     st.subheader("How to read this dashboard")
     st.markdown("""
 **Clearance rate** = murders cleared ÷ murders reported in the same year (FBI definition: an arrest, or an
