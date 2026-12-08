@@ -27,6 +27,7 @@ IMPORTANCES_CSV = Path("reports/feature_importances_casedb.csv")     # week 13 (
 MODEL_NOTES_MD = Path("reports/model_notes_casedb.md")               # week 13 (Option B): the careful writeup
 GAP_CSV = Path("reports/reporting_gap.csv")                          # week 16: FBI count vs city feed, one row per year (src/gap.py)
 TIMING_CSV = Path("reports/timing_casedb.csv")                       # solve rate by time of day / weekday / shift (src/timing.py)
+DEMOG_CSV = Path("reports/demographics_casedb.csv")                  # week 16: solve rate by victim race, sex and police division (src/demographics.py)
 
 PARTIAL_YEAR = 2025                              # still being reported (MAP update of 2026-08-18) - never treat it as a full year
 
@@ -218,6 +219,12 @@ def load_timing() -> pd.DataFrame:
     return pd.read_csv(TIMING_CSV)
 
 
+@st.cache_data                                   # read the CSV once, then reuse it on every rerun (wk14 slide 6)
+def load_demog() -> pd.DataFrame:
+    """Week 16's disparity table: solve rate by victim race, victim sex and police division (built by src/demographics.py)."""
+    return pd.read_csv(DEMOG_CSV)                # same columns as the Timing file: view, group, cases, solved, rate, ci_lo, ci_hi, p_value
+
+
 @st.cache_data
 def load_factor_results() -> pd.DataFrame:
     """The two regressions src/factor.py ran: coef, p, R2, n and the 95% interval, one row each."""
@@ -286,7 +293,7 @@ k2.metric(f"Latest full year ({int(last.year)})", f"{last.clearance:.0%}",
 k3.metric(f"Lowest ({int(low.year)})", f"{low.clearance:.0%}")
 k4.metric(f"Murders reported ({int(last.year)})", f"{int(last.reported):,}")
 
-NAV = ["Series", "Compare", "Map", "What-If", "Factor", "Model", "Timing", "Sources", "Methods"]
+NAV = ["Series", "Compare", "Map", "What-If", "Factor", "Model", "Timing", "Who & Where", "Sources", "Methods"]
 if "nav" not in st.session_state:                                      # very first visit: no section chosen yet
     st.session_state.nav = NAV[0]                                      # start on "Series" (the first name in the list)
 st.sidebar.markdown('<p class="nav-label">Go to</p>', unsafe_allow_html=True)   # small heading above the menu (styled by .nav-label)
@@ -631,6 +638,67 @@ if nav == "Timing":
     st.caption(" ".join(notes))
 
 # ---------------------------------------------------------------------------
+# Tab - Who & Where: Disparity and Geography (week 16 class deliverable; writeup in reports/demographics_casedb.md)
+# Drawn exactly like the Timing tab above, from a file in the same layout.
+# ---------------------------------------------------------------------------
+if nav == "Who & Where":                         # everything indented below is drawn only in this section
+    d = load_demog()                             # one row per group, three views
+    overall = float(d.overall_rate.iloc[0])      # the all-cases solved share (same for every row)
+    st.subheader("Are some victims' murders solved less often?")   # the question, as the heading
+    st.write("Dallas police records give each victim's race and sex and the patrol division where the murder "
+             "happened. Here is how the share solved differs across those groups.")   # one plain-English line of setup
+    view = st.radio("Group cases by", ["Victim race", "Victim sex", "Police division"], horizontal=True)   # pick a view (wk14 slide 4: widget in)
+    v = d[d.view == view].sort_values("order")   # keep only that view's rows, in the order the script set
+    p = float(v.p_value.iloc[0])                 # the chance test's p-value for this view
+    v["group"] = [g.title() if g.isupper() else g for g in v.group]   # SOUTHEAST -> Southeast; "Hispanic or Latino" stays as is
+    big = v[v.cases >= 30]                       # a rate from a dozen cases swings wildly, so only groups of 30+ can be "highest"/"lowest"
+    hi_row, lo_row = big.loc[big.rate.idxmax()], big.loc[big.rate.idxmin()]   # the best- and worst-solved of those groups
+
+    a, b, c = st.columns(3)                      # three side-by-side boxes
+    a.metric("Solved, all cases", f"{overall:.0%}")   # the baseline every group is compared against
+    b.metric(f"Highest: {hi_row.group}", f"{hi_row.rate:.0%}", f"{int(hi_row.cases)} cases", delta_color="off")   # delta_color="off": grey, not a green arrow
+    c.metric(f"Lowest: {lo_row.group}", f"{lo_row.rate:.0%}", f"{int(lo_row.cases)} cases", delta_color="off")    # same for the lowest
+
+    v = v.assign(pct=v.rate * 100, lo=v.ci_lo * 100, hi=v.ci_hi * 100)   # 0.52 -> 52 so the axis reads in percent
+    yax = alt.Y("group:N", sort=list(v.group), title=None)              # one row per group, in file order
+    xax = alt.X("pct:Q", title="Cases solved (%)", scale=alt.Scale(domain=[25, 90]))   # fixed axis so views compare fairly
+    tips = [alt.Tooltip("group:N", title=view), alt.Tooltip("pct:Q", title="Solved %", format=".0f"),
+            alt.Tooltip("cases:Q", title="Cases"), alt.Tooltip("solved:Q", title="Solved"),
+            alt.Tooltip("lo:Q", title="95% range from", format=".0f"),
+            alt.Tooltip("hi:Q", title="95% range to", format=".0f")]   # what shows when you hover a dot
+    bars = alt.Chart(v).mark_rule(color=PAL["neutral"], strokeWidth=3).encode(y=yax, x="lo:Q", x2="hi:Q", tooltip=tips)   # grey 95% range
+    dots = alt.Chart(v).mark_point(filled=True, size=160, color=BLUE, opacity=1).encode(y=yax, x=xax, tooltip=tips)        # blue dot = share solved
+    ref = alt.Chart(pd.DataFrame({"x": [overall * 100]})).mark_rule(color=ORANGE, strokeDash=[5, 4], strokeWidth=2).encode(x="x:Q")   # dashed all-cases line
+    chart_head(f"Share of Dallas murders solved, by {view.lower()}",
+               "Blue dot = share solved. Grey bar = the range the true rate plausibly falls in (95%). "
+               "Dashed orange line = all cases.")   # chart title + how to read it
+    st.altair_chart(style(bars + ref + dots, 60 + 44 * len(v)), width="stretch")   # taller when there are more groups
+
+    gap = (hi_row.rate - lo_row.rate) * 100      # best minus worst, in percentage points
+    if p >= 0.05:                                # the test says the differences could be chance
+        st.info(f"**Reading it:** the gap between the best and worst group is {gap:.0f} points, but the grey ranges "
+                f"overlap and a test says differences this size could be chance (p = {p:.2f}). We cannot say "
+                f"these groups' murders are solved at different rates.")
+    else:                                        # the test says the gap is unlikely to be chance alone
+        st.info(f"**Reading it:** the gap between the best and worst group is {gap:.0f} points, and a test says it is "
+                f"unlikely to be chance alone (p = {p:.3f}). That is an association, not a cause: the kinds of cases "
+                "in each group may differ (for example, who the killer was to the victim), and this data cannot show that.")
+    notes = ["Source: Dallas OpenData Police Incidents, murder-type cases 2014-2026 (2026 is a partial year); "
+             "race and sex are as the police recorded them for the victim. "
+             "Solved = any status other than Open or Suspended, the same rule as the Model and Timing tabs. "
+             "Highest and lowest count only groups with 30 or more cases."]   # always shown
+    if view == "Victim race":                    # explain the grouped category
+        notes.append("Other or unknown = Asian (3), Middle Eastern (3), Native Hawaiian/Pacific Islander (1) and "
+                     "unknown (5), grouped because each is too small to read alone.")
+    if view == "Victim sex":                     # explain who was left out
+        notes.append(f"{int(d.left_out.iloc[0])} cases with sex recorded as unknown are left out of this view.")
+    if view == "Police division":                # point to the map for the where
+        notes.append("CBD = downtown. For where individual cases happened, see the Map tab (Washington Post, 2007-2017).")
+    st.caption(" ".join(notes))                  # the notes as one grey line
+    st.caption("The Washington Post file has no usable demographics for Dallas (race, sex and age are 'Unknown' on all "
+               "1,567 rows), so this view uses the city feed only. Full writeup: reports/demographics_casedb.md.")   # why this source
+
+# ---------------------------------------------------------------------------
 # Tab 6 - Sources: where every number comes from
 # ---------------------------------------------------------------------------
 if nav == "Sources":
@@ -654,7 +722,7 @@ if nav == "Sources":
          "Link": "https://fred.stlouisfed.org/series/LAUMT481910000000003A"},
         {"Source": "Dallas OpenData, Police Incidents",
          "What we used": "Murder-type incidents with status, premise, division and coordinates",
-         "Coverage": "2014-2026 (1,169 incidents, pulled live via API)", "Feeds": "Model, Timing",
+         "Coverage": "2014-2026 (1,169 incidents, pulled live via API)", "Feeds": "Model, Timing, Who & Where, Methods",
          "Local file": "reports/feature_importances_casedb.csv",
          "Link": "https://www.dallasopendata.com/resource/qv6i-rri7.json"},
     ])
@@ -696,9 +764,11 @@ if nav == "Sources":
 - `src/factor.py` pulls FRED and merges it with the series.
 - `src/fetch_city.py` pulls Dallas OpenData into `case.db`; `src/predict_casedb.py` trains the models.
 - `src/timing.py` builds `reports/timing_casedb.csv` (solve rate by time of day, weekday and shift) from `case.db`.
+- `src/demographics.py` builds `reports/demographics_casedb.csv` (solve rate by victim race, sex and police division) from `case.db`.
+- `src/gap.py` builds `reports/reporting_gap.csv` (the FBI count vs the city feed, year by year).
 """)
     st.caption("The three crime sources cover different years and define a solved case differently, so we do not "
-               "compare them head to head. All data are aggregate; real victims are in the originals, so no names appear here.")
+               "compare their solve rates head to head; the Methods tab compares only their murder counts. All data are aggregate; real victims are in the originals, so no names appear here.")
 
 # ---------------------------------------------------------------------------
 # Tab 7 - Methods: definitions, sources, rules
