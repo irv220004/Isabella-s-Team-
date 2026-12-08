@@ -658,7 +658,8 @@ if nav == "Who & Where":                         # everything indented below is 
     st.subheader("Are some victims' murders solved less often?")   # the question, as the heading
     st.write("Dallas police records give each victim's race and sex and the patrol division where the murder "
              "happened. Here is how the share solved differs across those groups.")   # one plain-English line of setup
-    view = st.radio("Group cases by", ["Victim race", "Victim sex", "Police division"], horizontal=True)   # pick a view (wk14 slide 4: widget in)
+    view = st.pills("Group cases by", ["Victim race", "Victim sex", "Police division"],   # buttons, like the Timing tab (wk14 slide 4: widget in)
+                    default="Victim race", required=True)    # starts on race and can't be left empty
     v = d[d.view == view].sort_values("order")   # keep only that view's rows, in the order the script set
     p = float(v.p_value.iloc[0])                 # the chance test's p-value for this view
     v["group"] = [g.title() if g.isupper() else g for g in v.group]   # SOUTHEAST -> Southeast; "Hispanic or Latino" stays as is
