@@ -51,6 +51,9 @@ CSS = Template("""
   header[data-testid="stHeader"] { background: transparent; }
   #MainMenu, footer, [data-testid="stDecoration"] { visibility: hidden; }
   .block-container { padding-top: 1.2rem; padding-bottom: 3rem; max-width: 1120px; }
+  /* sidebar navigation: the page's own panel color in both modes, so light text never sits on a light sidebar */
+  [data-testid="stSidebar"] { background: $panel; border-right: 1px solid $rule; }
+  [data-testid="stSidebar"] [data-testid="stRadio"] label p { font-size: 1.02rem; font-weight: 600; color: $ink; }
 
   /* masthead: heavy rule on top, title in a newspaper gothic */
   .masthead { border-top: 6px solid $ink; border-bottom: 1px solid $ink; padding: 0.7rem 0 0.8rem 0; margin-bottom: 0.4rem; }
@@ -220,17 +223,15 @@ k3.metric(f"Lowest ({int(low.year)})", f"{low.clearance:.0%}")
 k4.metric(f"Murders reported ({int(last.year)})", f"{int(last.reported):,}")
 
 NAV = ["Series", "Compare", "Map", "What-If", "Factor", "Model", "Timing", "Sources", "Methods"]
-nav = st.segmented_control("Section", NAV, default="Series", required=True, key="nav", width="stretch",
-                           label_visibility="collapsed")                  # real buttons; the active one cannot be un-clicked
+nav = st.sidebar.radio("Go to", NAV, key="nav")                       # sidebar menu on the left; only the chosen section is drawn
 
 # ---------------------------------------------------------------------------
 # Tab 1 - Series: annotated, hoverable trend with three views
 # ---------------------------------------------------------------------------
 if nav == "Series":
     lo, hi = int(s.year.min()), int(s.year.max())
-    c1, c2 = st.columns([2, 3])
-    years = c1.slider("Years", lo, hi, (lo, hi))                         # a two-handled range slider
-    mode = c2.radio("View", ["Clearance rate", "5-year average", "Murders reported vs cleared"], horizontal=True)
+    years = st.sidebar.slider("Years", lo, hi, (lo, hi))                 # two-handled range slider, in the sidebar under the menu
+    mode = st.radio("View", ["Clearance rate", "5-year average", "Murders reported vs cleared"], horizontal=True)
     show_nat = False
     if mode == "Clearance rate":
         show_nat = st.toggle("Compare with the average U.S. police department", value=False)
