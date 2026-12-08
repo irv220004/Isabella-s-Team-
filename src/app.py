@@ -1,78 +1,470 @@
 """Week 14 - The Dashboard: our whole semester as one Streamlit webpage.
 Run from the repo root (the labs folder):  streamlit run src/app.py
+
+The app only READS files in reports/ (it computes nothing new except display
+transforms: rolling averages, a live OLS fit for the Factor tab, chart layout).
 """
 from pathlib import Path                         # builds file paths that work on any computer (week 8)
 
+from string import Template                      # fills $names in the CSS block
+
+import altair as alt                             # declarative charts: hover, annotations, layers
+import numpy as np                               # sign tests for the logistic-coefficient chart
 import pandas as pd                              # the DataFrame library - reads our CSVs
-import streamlit as st                           # turns this Python script into a webpage (slide 4)
-import streamlit.components.v1 as components     # lets us embed week 10's folium map HTML (slide 6)
+import statsmodels.api as sm                     # OLS fit for the Factor tab (same method as src/factor.py)
+import streamlit as st                           # turns this Python script into a webpage
+import streamlit.components.v1 as components     # lets us embed week 10's folium map HTML
 
 SERIES_CSV = Path("reports/dallas_series.csv")                       # week 9: reported / cleared / clearance per year
 MAP_HTML = Path("reports/dallas_map.html")                           # week 10: the folium case map
+FACTOR_CSV = Path("reports/factor_merged.csv")                       # week 12: clearance + DFW unemployment, 1990-2025
+FACTOR_MD = Path("reports/factor_writeup.md")                        # week 12: the full writeup
 IMPORTANCES_CSV = Path("reports/feature_importances_casedb.csv")     # week 13 (Option B): what the models leaned on
 MODEL_NOTES_MD = Path("reports/model_notes_casedb.md")               # week 13 (Option B): the careful writeup
 
-st.set_page_config(page_title="The Dallas Clearance Project", layout="wide")   # browser-tab title + use the full screen width
-st.title("The Dallas Clearance Project")         # TODO squad: replace with our chosen app name (it goes on a real URL in week 15)
-st.caption("Isabella's Team · ITSS/OPRE 3312 · FBI UCR via Murder Accountability Project; "
-           "Washington Post; Dallas OpenData")   # small grey line under the title: who made this and where the data came from
+PARTIAL_YEAR = 2025                              # still being reported (MAP update of 2026-08-18) - never treat it as a full year
+
+# Model scores on held-out data, copied from reports/model_notes_casedb.md (sentence 1).
+MODEL_SCORES = {"Logistic regression": 0.493, "Decision tree": 0.531, "Neural net (MLP)": 0.510}
+BASELINE = 0.500                                 # always guessing the majority class
+
+# Two themes. Chart colors are slots 1-2 of a palette checked with the dataviz validator against each surface
+# (light #f4efe5, dark #1c1a17): lightness band, chroma, color-blind separation and 3:1 contrast all pass.
+PALETTES = {
+    "light": dict(bg="#f4efe5", panel="#ebe4d5", rule="#d6cdb9", ink="#1a1612", muted="#5c554a",
+                  blue="#2b63a8", orange="#c2461f", ramp=["#cfdcee", "#1b4478"], band=0.14),
+    "dark":  dict(bg="#1c1a17", panel="#26231f", rule="#3a352e", ink="#f1ece2", muted="#b3ab9c",
+                  blue="#5b93d9", orange="#dd7050", ramp=["#2d4260", "#9cc5f2"], band=0.24),
+}
+
+st.set_page_config(page_title="The Dallas Clearance Project", layout="wide")   # browser-tab title + full width
+
+CSS = Template("""
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;800&display=swap');
+  html, body, .stApp, .stApp *:not([data-testid="stIconMaterial"]):not(code):not(pre) {
+    font-family: 'Libre Franklin', 'Helvetica Neue', Arial, sans-serif !important; }
+  .stApp { background: $bg; }
+  header[data-testid="stHeader"] { background: transparent; }
+  #MainMenu, footer, [data-testid="stDecoration"] { visibility: hidden; }
+  .block-container { padding-top: 1.2rem; padding-bottom: 3rem; max-width: 1120px; }
+
+  /* masthead: heavy rule on top, title in a newspaper gothic */
+  .masthead { border-top: 6px solid $ink; border-bottom: 1px solid $ink; padding: 0.7rem 0 0.8rem 0; margin-bottom: 0.4rem; }
+  .masthead h1 { font-weight: 800; font-size: 2.7rem; letter-spacing: -0.035em; line-height: 1.02; margin: 0; padding: 0; color: $ink; }
+  .masthead p { margin: 0.4rem 0 0 0; color: $muted; font-size: 0.9rem; letter-spacing: 0.01em; }
+  .finding { font-size: 1.3rem; line-height: 1.5; max-width: 48rem; color: $ink; margin: 1rem 0 1.4rem 0; font-weight: 500; }
+  .finding b { color: $blue; font-weight: 800; }
+  h2, h3, h4, h5 { font-weight: 800 !important; letter-spacing: -0.02em; color: $ink; margin-top: 0.4rem; }
+  [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p { color: $muted; }
+
+  /* section buttons */
+  [data-testid="stButtonGroup"] { gap: 0.5rem; margin: 1.2rem 0 0.4rem 0; }
+  [data-testid="stButtonGroup"] button { min-height: 3.1rem; padding: 0 1.2rem; font-size: 1.02rem; font-weight: 600;
+    border: 1px solid $rule; border-radius: 4px; background: $panel; color: $ink; box-shadow: none; flex: 1 1 0; }
+  [data-testid="stButtonGroup"] button:hover { border-color: $ink; background: $panel; color: $ink; }
+  .stApp [data-testid="stButtonGroup"] button[aria-checked="true"] { background: $ink !important; border-color: $ink !important; }
+  .stApp [data-testid="stButtonGroup"] button[aria-checked="true"] * { color: $bg !important; }
+
+  /* key numbers */
+  [data-testid="stMetric"] { border-left: 3px solid $ink; padding: 0.05rem 0 0.05rem 0.9rem; }
+  [data-testid="stMetricLabel"] p { color: $muted; font-size: 0.8rem; letter-spacing: 0.03em; text-transform: uppercase; font-weight: 500; }
+  [data-testid="stMetricValue"] { font-size: 2.2rem; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  [data-testid="stMetricDelta"] { font-size: 0.8rem; }
+
+  .chart-title { font-size: 1.12rem; font-weight: 800; letter-spacing: 0; margin: 1.3rem 0 0.1rem 0; color: $ink; }
+  .chart-sub { font-size: 0.86rem; color: $muted; margin: 0 0 0.3rem 0; }
+  [data-testid="stAlert"] { border-radius: 3px; background: $panel; border: 0; border-left: 4px solid $orange; }
+  [data-testid="stExpander"] { border: 1px solid $rule; border-radius: 3px; background: transparent; }
+  [data-testid="stDownloadButton"] button { border: 1px solid $ink; border-radius: 3px; background: transparent; color: $ink; font-weight: 600; }
+  .scroll-table { overflow: auto; border: 1px solid $rule; border-radius: 3px; }
+  .scroll-table table { width: 100%; border-collapse: collapse; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+  .scroll-table th { position: sticky; top: 0; background: $panel; text-align: right; padding: 0.4rem 0.7rem; border-bottom: 1px solid $ink; }
+  .scroll-table td { text-align: right; padding: 0.3rem 0.7rem; border-bottom: 1px solid $rule; }
+  .stApp table { font-size: 0.92rem; border-color: $rule; }
+  .stApp th, .stApp td { border-color: $rule !important; }
+  .stApp a { color: $blue; }
+  hr { border-color: $rule; }
+  .site-foot { margin-top: 2.6rem; padding-top: 1rem; border-top: 1px solid $ink; font-size: 0.82rem; color: $muted; }
+  $dark_extra
+</style>
+""")
+
+DARK_EXTRA = """
+  .stApp, .stApp p, .stApp li, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp strong,
+  .stApp td, .stApp th, .stApp summary, [data-testid="stMetricValue"], [data-testid="stMetricDelta"],
+  [data-testid="stWidgetLabel"] p, [data-testid="stRadio"] label p, [data-testid="stSlider"] label p { color: $ink; }
+  [data-testid="stTickBarMin"], [data-testid="stTickBarMax"] { color: $muted; }
+  [data-testid="stSliderThumbValue"] { color: $blue; }
+  [data-testid="stMetricDelta"] { background: $panel; }
+  [data-testid="stExpander"] summary:hover { color: $blue; }
+  [data-testid="stAlert"] p { color: $ink; }
+  .stApp iframe { filter: brightness(0.82) contrast(1.05); }
+"""
 
 
-@st.cache_data                                   # read the CSV once, then reuse it on every rerun (slide 6: keeps the app snappy)
+def apply_theme(dark: bool) -> dict:
+    """Return the palette for this mode and inject the page CSS for it."""
+    pal = PALETTES["dark" if dark else "light"]
+    extra = Template(DARK_EXTRA).substitute(pal) if dark else ""
+    st.markdown(CSS.substitute(pal, dark_extra=extra), unsafe_allow_html=True)
+    return pal
+
+
+try:                                                   # start in whatever the viewer's browser/OS prefers
+    prefers_dark = st.context.theme.type == "dark"
+except Exception:
+    prefers_dark = False
+
+_pad, head_r = st.columns([6, 1.2])
+with head_r:
+    dark = st.toggle("Dark mode", value=prefers_dark, key="dark_mode")
+PAL = apply_theme(dark)
+BLUE, ORANGE, INK, MUTED, GRID = PAL["blue"], PAL["orange"], PAL["ink"], PAL["muted"], PAL["rule"]
+st.markdown('<div class="masthead"><h1>The Dallas Clearance Project</h1>'
+            '<p>A 60-year audit of how often Dallas police clear murders &nbsp;·&nbsp; ITSS/OPRE 3312 &nbsp;·&nbsp; '
+            "Isabella's Team</p></div>", unsafe_allow_html=True)
+
+
+
+@st.cache_data                                   # read each CSV once, then reuse it on every rerun
 def load_series() -> pd.DataFrame:
-    """Return week 9's Dallas clearance series as a DataFrame."""
-    return pd.read_csv(SERIES_CSV)               # columns: year, reported, cleared, clearance
+    """Week 9's Dallas clearance series: year, reported, cleared, clearance."""
+    return pd.read_csv(SERIES_CSV)
 
 
-s = load_series()                                # s = the series table, used by the Series and What-If tabs
+@st.cache_data
+def load_factor() -> pd.DataFrame:
+    """Week 12's merged table: year, reported, cleared, clearance, unemployment."""
+    return pd.read_csv(FACTOR_CSV)
 
-tab_series, tab_map, tab_whatif, tab_model = st.tabs(["Series", "Map", "What-If", "Model"])   # four tabs across the top (slide 9)
+
+def style(chart: alt.Chart, height: int = 380) -> alt.Chart:
+    """One look for every chart: quiet grid, no frame, readable axis text."""
+    return (chart.properties(height=height)
+            .configure(background="transparent", font="Libre Franklin")
+            .configure_view(stroke=None)
+            .configure_axis(gridColor=GRID, domainColor=GRID, tickColor=GRID,
+                            labelColor=MUTED, titleColor=MUTED, labelFontSize=12, titleFontSize=12, labelLimit=220)
+            .configure_legend(labelColor=INK, titleColor=MUTED, labelFontSize=12, orient="top"))
+
+
+def chart_head(title: str, sub: str = "") -> None:
+    """A descriptive heading above a chart: what is plotted, in what unit, from where."""
+    st.markdown(f'<p class="chart-title">{title}</p>' + (f'<p class="chart-sub">{sub}</p>' if sub else ""),
+                unsafe_allow_html=True)
+
+
+s = load_series()                                # s = the series table, used by several tabs
+full = s[s.year != PARTIAL_YEAR]                 # complete years only, for headline numbers
 
 # ---------------------------------------------------------------------------
-# Tab 1 - Series: slider-filtered chart + the suspicious-year annotation (slide 10, step 2)
+# Header: title, the finding in one sentence, four key numbers
 # ---------------------------------------------------------------------------
-with tab_series:                                 # everything indented below is drawn inside the Series tab
-    lo = int(s.year.min())                       # first year in the data (1965)
-    hi = int(s.year.max())                       # last year in the data (2025)
-    years = st.slider("Years", lo, hi, (lo, hi)) # a two-handled slider; giving a (start, end) pair as the default makes it a range
-    view = s[s.year.between(*years)].copy()      # keep only rows inside the chosen range; *years unpacks (start, end) into two arguments
-    view["clearance_pct"] = view.clearance * 100 # 0.62 -> 62, so the y-axis reads as a percent
-    st.line_chart(view, x="year", y="clearance_pct",
-                  y_label="Clearance (%) - FBI definition")   # the trend line; the script reruns top-to-bottom whenever the slider moves (slide 4)
+
+first, last = full.iloc[0], full.iloc[-1]
+peak, low = full.loc[full.clearance.idxmax()], full.loc[full.clearance.idxmin()]
+st.markdown(
+    f'<p class="finding">In {int(first.year)}, Dallas police cleared <b>{first.clearance:.0%}</b> of reported murders. '
+    f'By {int(last.year)} it was <b>{last.clearance:.0%}</b>. The decline is long and uneven, '
+    f'and one year, 2017, looks like a data event.</p>',
+    unsafe_allow_html=True)
+
+k1, k2, k3, k4 = st.columns(4)
+k1.metric(f"Peak ({int(peak.year)})", f"{peak.clearance:.0%}")
+k2.metric(f"Latest full year ({int(last.year)})", f"{last.clearance:.0%}",
+          f"{(last.clearance - full.clearance.mean()) * 100:+.0f} pts vs 60-yr average", delta_color="off")
+k3.metric(f"Lowest ({int(low.year)})", f"{low.clearance:.0%}")
+k4.metric(f"Murders reported ({int(last.year)})", f"{int(last.reported):,}")
+
+NAV = ["Series", "Map", "What-If", "Factor", "Model", "Sources", "Methods"]
+nav = st.segmented_control("Section", NAV, default="Series", required=True, key="nav", width="stretch",
+                           label_visibility="collapsed")                  # real buttons; the active one cannot be un-clicked
+
+# ---------------------------------------------------------------------------
+# Tab 1 - Series: annotated, hoverable trend with three views
+# ---------------------------------------------------------------------------
+if nav == "Series":
+    lo, hi = int(s.year.min()), int(s.year.max())
+    c1, c2 = st.columns([2, 3])
+    years = c1.slider("Years", lo, hi, (lo, hi))                         # a two-handled range slider
+    mode = c2.radio("View", ["Clearance rate", "5-year average", "Murders reported vs cleared"], horizontal=True)
+
+    d = s.copy()
+    d["rate_pct"] = d.clearance * 100
+    d["rate_5yr"] = d.rate_pct.rolling(5, min_periods=3, center=True).mean()   # smoothed on the FULL series, then cropped
+    d["partial"] = d.year == PARTIAL_YEAR
+    view = d[d.year.between(*years)]
+    xax = alt.X("year:Q", axis=alt.Axis(format="d", title=None, tickMinStep=5), scale=alt.Scale(nice=False, zero=False))
+    nearest = alt.selection_point(fields=["year"], nearest=True, on="pointerover", empty=False, clear="pointerout")
+
+    if mode == "Murders reported vs cleared":
+        long = view.melt(id_vars="year", value_vars=["reported", "cleared"], var_name="series", value_name="murders")
+        long["series"] = long.series.map({"reported": "Reported", "cleared": "Cleared"})
+        color = alt.Color("series:N", sort=["Reported", "Cleared"], title=None,
+                          scale=alt.Scale(domain=["Reported", "Cleared"], range=[BLUE, ORANGE]))
+        lines = alt.Chart(long).mark_line(strokeWidth=2).encode(
+            x=xax, y=alt.Y("murders:Q", title="Murders per year"), color=color)
+        dots = lines.mark_point(filled=True, size=70).encode(
+            opacity=alt.condition(nearest, alt.value(1), alt.value(0)))
+        pick = alt.Chart(view).mark_point(opacity=0).encode(x=xax).add_params(nearest)
+        rule = alt.Chart(view).mark_rule(color=MUTED, strokeWidth=1).encode(
+            x=xax, tooltip=[alt.Tooltip("year:Q", format="d"), alt.Tooltip("reported:Q", title="Reported"),
+                            alt.Tooltip("cleared:Q", title="Cleared"),
+                            alt.Tooltip("rate_pct:Q", title="Clearance %", format=".0f")]).transform_filter(nearest)
+        chart = lines + dots + pick + rule
+    else:
+        ycol = "rate_pct" if mode == "Clearance rate" else "rate_5yr"
+        ytitle = "Murders cleared (% of reported)" if ycol == "rate_pct" else "5-year average clearance (%)"
+        yax = alt.Y(f"{ycol}:Q", title=ytitle, scale=alt.Scale(domain=[0, 100]))
+        layers = []
+        if mode == "5-year average":                                    # faint raw line for context
+            layers.append(alt.Chart(view).mark_line(color=GRID, strokeWidth=1.5).encode(
+                x=xax, y=alt.Y("rate_pct:Q", scale=alt.Scale(domain=[0, 100]))))
+        if 2016.5 >= years[0] and 2018.5 <= years[1] + 1 and mode == "Clearance rate":
+            band = pd.DataFrame({"a": [2016.5], "b": [2018.5]})         # the 2017 spike and 2018 drop
+            layers.append(alt.Chart(band).mark_rect(color=ORANGE, opacity=PAL["band"]).encode(x="a:Q", x2="b:Q"))
+            note = pd.DataFrame({"x": [2016.2], "y": [96], "t": ["2017: 80%, then 2018: 40%"]})
+            layers.append(alt.Chart(note).mark_text(align="right", color=ORANGE, fontWeight="bold", fontSize=12)
+                          .encode(x="x:Q", y="y:Q", text="t:N"))
+        solid = view[~view.partial] if mode == "Clearance rate" else view
+        layers.append(alt.Chart(solid).mark_line(color=BLUE, strokeWidth=2.5).encode(x=xax, y=yax))
+        if mode == "Clearance rate" and (view.year == PARTIAL_YEAR).any():
+            tail = d[d.year >= PARTIAL_YEAR - 1]                        # dashed hand-off to the partial year
+            layers.append(alt.Chart(tail).mark_line(color=BLUE, strokeWidth=2.5, strokeDash=[5, 4]).encode(x=xax, y=yax))
+        dots = alt.Chart(view).mark_point(color=BLUE, filled=True, size=80).encode(
+            x=xax, y=yax, opacity=alt.condition(nearest, alt.value(1), alt.value(0)))
+        pick = alt.Chart(view).mark_point(opacity=0).encode(x=xax, y=yax).add_params(nearest)
+        rule = alt.Chart(view).mark_rule(color=MUTED, strokeWidth=1).encode(
+            x=xax, tooltip=[alt.Tooltip("year:Q", format="d"), alt.Tooltip("rate_pct:Q", title="Clearance %", format=".0f"),
+                            alt.Tooltip("reported:Q", title="Reported"), alt.Tooltip("cleared:Q", title="Cleared")]
+        ).transform_filter(nearest)
+        chart = alt.layer(*layers, dots, pick, rule)
+
+    heads = {"Clearance rate": ("Share of Dallas murders cleared, by year", "Murders cleared divided by murders reported that year. Hover for the counts."),
+             "5-year average": ("Clearance rate, smoothed over five years", "Centered 5-year average (blue) over the yearly rate (grey)."),
+             "Murders reported vs cleared": ("Murders reported and cleared per year", "Counts, Dallas Police Department.")}
+    chart_head(*heads[mode])
+    st.altair_chart(style(chart), width="stretch")
     st.markdown("**Suspicious year:** 2017 - clearance jumps to 80% in one year (the biggest rise in the series), "
                 "then falls to 40% in 2018 (the biggest drop). Consistent with a backlog being cleared at once "
-                "or a reporting change, not a one-year change in policing. 2025 is a partial year and is still "
-                "being reported.")       # the annotation, from week 9's suspicious-years check in src/series.py
+                "or a reporting change, not a one-year change in policing. "
+                f"{PARTIAL_YEAR} (dashed) is a partial year and is still being reported.")
+    with st.expander("View the data table / download"):
+        tbl = s.assign(clearance=s.clearance.round(3), cleared=s.cleared.astype(int))
+        st.markdown('<div class="scroll-table" style="max-height:340px">' + tbl.to_html(index=False, border=0) + "</div>",
+                    unsafe_allow_html=True)
+        st.download_button("Download dallas_series.csv", s.to_csv(index=False), "dallas_series.csv", "text/csv")
 
 # ---------------------------------------------------------------------------
-# Tab 2 - Map: embed week 10's folium map - not rewritten, just shown (slide 6)
+# Tab 2 - Map: week 10's folium map, shown not rewritten
 # ---------------------------------------------------------------------------
-with tab_map:                                    # everything indented below is drawn inside the Map tab
-    html = MAP_HTML.read_text(encoding="utf-8")  # read the whole map file in as one string of HTML
-    components.html(html, height=600, scrolling=False)   # drop that HTML into the page, 600 pixels tall
-    st.caption("1,567 Dallas homicides, 2007-2017. Orange = open / no arrest. "
-               "Source: Washington Post.")       # what the dots are and where they came from
+if nav == "Map":
+    components.html(MAP_HTML.read_text(encoding="utf-8"), height=620, scrolling=False)
+    st.caption("1,567 Dallas homicides, 2007-2017. Orange = open / no arrest. Source: Washington Post. "
+               "Aggregate view only - no victim names appear anywhere in this app.")
 
 # ---------------------------------------------------------------------------
-# Tab 3 - What-If: the counterfactual slider + metric + honesty caption (slide 5)
+# Tab 3 - What-If: actual vs a chosen clearance rate
 # ---------------------------------------------------------------------------
-with tab_whatif:                                 # everything indented below is drawn inside the What-If tab
-    st.header("What if Dallas had held a different clearance rate?")   # big heading for the tab
-    base = st.slider("Counterfactual clearance %", 30, 90, 62)         # pick a rate from 30 to 90; starts at 62
-    cf = s.copy()                                # work on a copy so the cached series is never changed
-    cf["cf_cleared"] = cf.reported * base / 100  # cases that WOULD have been cleared each year at the chosen rate
-    extra = (cf.cf_cleared - cf.cleared).clip(lower=0)   # extra cases per year; clip(lower=0) turns years that already beat the rate into 0, not a negative
-    st.metric("Additional cases that would have been cleared, 1965-2025",
-              f"{int(extra.sum()):,}")           # one big number; :, adds thousands commas (e.g. 1,234)
+if nav == "What-If":
+    st.subheader("What if Dallas had held a different clearance rate?")
+    base = st.slider("Counterfactual clearance rate (%)", 30, 90, 62)
+    cf = s.copy()
+    cf["rate_pct"] = cf.clearance * 100
+    extra = (cf.reported * base / 100 - cf.cleared).clip(lower=0)       # extra cases per year; 0 when the year already beat it
+    m1, m2 = st.columns(2)
+    m1.metric("Additional murders that would have been cleared, 1965-2025", f"{int(extra.sum()):,}")
+    below = int((cf.rate_pct < base).sum())
+    m2.metric(f"Years below {base}%", f"{below} of {len(cf)}")
+
+    long = pd.concat([cf[["year", "rate_pct"]].assign(series="Actual"),
+                      cf[["year"]].assign(rate_pct=base, series=f"Counterfactual ({base}%)")])
+    cdom = ["Actual", f"Counterfactual ({base}%)"]
+    wi = alt.Chart(long).mark_line(strokeWidth=2.5).encode(
+        x=alt.X("year:Q", axis=alt.Axis(format="d", title=None, tickMinStep=5), scale=alt.Scale(nice=False, zero=False)),
+        y=alt.Y("rate_pct:Q", title="Clearance rate (%)", scale=alt.Scale(domain=[0, 100])),
+        color=alt.Color("series:N", title=None, scale=alt.Scale(domain=cdom, range=[BLUE, ORANGE])),
+        strokeDash=alt.StrokeDash("series:N", title=None, scale=alt.Scale(domain=cdom, range=[[1, 0], [6, 4]])),
+        tooltip=[alt.Tooltip("year:Q", format="d"), "series:N", alt.Tooltip("rate_pct:Q", title="%", format=".0f")])
+    chart_head("Actual clearance rate against the rate you chose", "Dashed orange line = the counterfactual.")
+    st.altair_chart(style(wi, 320), width="stretch")
     st.caption("A model, not a promise. It assumes the clearance rate is a dial and nothing else changes. "
                "It describes what outcomes would have been if rates had matched - not that anyone "
-               "tried less hard.")       # the honesty caption - NOT optional (slide 5). TODO squad: reword this together
+               "tried less hard.")
 
 # ---------------------------------------------------------------------------
-# Tab 4 - Model: week 13's importances + the three careful sentences (slide 10, step 4)
+# Tab 4 - Factor: does unemployment move with clearance? (week 12)
 # ---------------------------------------------------------------------------
-with tab_model:                                  # everything indented below is drawn inside the Model tab
-    st.header("What predicts an unsolved case? (said carefully)")      # big heading for the tab
-    imp = pd.read_csv(IMPORTANCES_CSV, index_col=0)    # index_col=0: the first column (feature names) becomes the row labels
-    st.bar_chart(imp["tree_importance"].head(10))      # the decision tree's top 10 features as bars (week 13)
-    st.markdown(MODEL_NOTES_MD.read_text(encoding="utf-8"))   # show week 13's writeup, which holds the three sentences
+if nav == "Factor":
+    st.subheader("Does unemployment move with clearance?")
+    st.write("We hypothesized that higher Dallas-area unemployment goes with **lower** clearance. "
+             "Here is what 36 years of data say.")
+    lag = st.radio("Unemployment measured", ["Same year", "Prior year (lag 1)"], horizontal=True)
+    f = load_factor().copy()
+    f["rate_pct"] = f.clearance * 100
+    f["x"] = f.unemployment if lag == "Same year" else f.unemployment.shift(1)
+    f = f.dropna(subset=["x"])
+    fit = sm.OLS(f.clearance, sm.add_constant(f.x)).fit()                # same model family as src/factor.py
+    lo_ci, hi_ci = fit.conf_int().loc["x"]
+    a, b, c, d4 = st.columns(4)
+    a.metric("Slope (pts per 1 pt)", f"{fit.params['x'] * 100:+.1f}", help="Percentage points of clearance rate per 1 percentage point of unemployment.")
+    b.metric("p-value", f"{fit.pvalues['x']:.3f}")
+    c.metric("R²", f"{fit.rsquared:.2f}")
+    d4.metric("Years (n)", f"{int(fit.nobs)}")
+
+    sc = alt.Chart(f).mark_point(filled=True, size=90, stroke=PAL["bg"], strokeWidth=1.2).encode(
+        x=alt.X("x:Q", title="Unemployment rate, DFW area (%)", scale=alt.Scale(zero=False)),
+        y=alt.Y("rate_pct:Q", title="Clearance rate (%)", scale=alt.Scale(domain=[20, 100])),
+        color=alt.Color("year:Q", title="Year", scale=alt.Scale(range=PAL["ramp"]), legend=alt.Legend(format="d")),
+        tooltip=[alt.Tooltip("year:Q", format="d"), alt.Tooltip("x:Q", title="Unemployment %", format=".1f"),
+                 alt.Tooltip("rate_pct:Q", title="Clearance %", format=".0f")])
+    line = alt.Chart(f).transform_regression("x", "rate_pct").mark_line(color=ORANGE, strokeWidth=2.5).encode(
+        x="x:Q", y="rate_pct:Q")
+    chart_head("Clearance rate against unemployment, 1990-2025", "One dot per year, darker = more recent. Orange line = least-squares fit.")
+    st.altair_chart(style(sc + line, 380), width="stretch")
+    verdict = ("not distinguishable from zero at the 5% level" if fit.pvalues["x"] >= 0.05
+               else "only barely below the 5% line, and one of just two models we ran")
+    st.info(f"**Reading it:** the slope is **positive**, the opposite of our hypothesis, and it is {verdict} "
+            f"(95% CI {lo_ci * 100:+.1f} to {hi_ci * 100:+.1f} pts). We do not claim causation: unemployment, "
+            "case mix and police staffing all move together over time, the unemployment series covers the whole "
+            "metro area rather than the city, and 36 points is a small sample.")
+    with st.expander("Read the full writeup"):
+        st.markdown(FACTOR_MD.read_text(encoding="utf-8"))
+
+# ---------------------------------------------------------------------------
+# Tab 5 - Model: what predicts an unsolved case, said carefully (week 13)
+# ---------------------------------------------------------------------------
+if nav == "Model":
+    st.subheader("What predicts an unsolved case? (said carefully)")
+    st.write("Short answer: **not much.** Every model lands within a few points of a coin flip on cases it had not seen.")
+
+    sc_df = pd.DataFrame({"model": list(MODEL_SCORES), "accuracy": list(MODEL_SCORES.values())})
+    dots = alt.Chart(sc_df).mark_point(filled=True, size=220, color=BLUE).encode(
+        y=alt.Y("model:N", sort="-x", title=None),
+        x=alt.X("accuracy:Q", title="Accuracy on held-out cases", scale=alt.Scale(domain=[0.40, 0.65]), axis=alt.Axis(values=[0.40, 0.45, 0.50, 0.55, 0.60, 0.65], format=".2f")),
+        tooltip=["model:N", alt.Tooltip("accuracy:Q", format=".3f")])
+    base_rule = alt.Chart(pd.DataFrame({"x": [BASELINE], "t": ["Baseline: always guess the majority (0.500)"]})
+                          ).mark_rule(color=ORANGE, strokeDash=[5, 4], strokeWidth=2).encode(x="x:Q")
+    base_text = alt.Chart(pd.DataFrame({"x": [BASELINE], "t": ["baseline 0.500"]})).mark_text(
+        color=ORANGE, align="left", dx=6, dy=-62, fontWeight="bold").encode(x="x:Q", text="t:N")
+    chart_head("Accuracy on cases the models had not seen", "The dashed line is the score from always guessing the majority outcome.")
+    st.altair_chart(style((dots + base_rule + base_text).properties(padding={"top": 22}), 200), width="stretch")
+
+    chart_head("What the models leaned on", "Top 10 features. Pick a model below.")
+    which = st.radio("Show", ["Decision tree (importance)", "Logistic regression (direction)"], horizontal=True)
+    imp = pd.read_csv(IMPORTANCES_CSV, index_col=0).rename_axis("feature").reset_index()
+    if which.startswith("Decision"):
+        top = imp.nlargest(10, "tree_importance")
+        bars = alt.Chart(top).mark_bar(color=BLUE, cornerRadiusEnd=4).encode(
+            y=alt.Y("feature:N", sort="-x", title=None),
+            x=alt.X("tree_importance:Q", title="Share of the tree's splits"),
+            tooltip=["feature:N", alt.Tooltip("tree_importance:Q", format=".3f")])
+    else:
+        top = imp.reindex(imp.logistic_coef.abs().sort_values(ascending=False).index).head(10).copy()
+        top["direction"] = np.where(top.logistic_coef >= 0, "More likely unsolved", "Less likely unsolved")
+        bars = alt.Chart(top).mark_bar(cornerRadiusEnd=4).encode(
+            y=alt.Y("feature:N", sort=alt.EncodingSortField("logistic_coef", order="descending"), title=None),
+            x=alt.X("logistic_coef:Q", title="Logistic coefficient"),
+            color=alt.Color("direction:N", title=None, scale=alt.Scale(
+                domain=["More likely unsolved", "Less likely unsolved"], range=[ORANGE, BLUE])),
+            tooltip=["feature:N", alt.Tooltip("logistic_coef:Q", format=".3f"), "direction:N"])
+    st.altair_chart(style(bars, 340), width="stretch")
+    st.caption("`lon` and `lat` rank high. Treat that as a flag about the data: location can stand in for neighborhood, "
+               "record-keeping year or how a division codes cases. These are hints about the data and say nothing about what causes murders to go unsolved.")
+    with st.expander("Read the full model notes (three careful sentences, limitations)"):
+        st.markdown(MODEL_NOTES_MD.read_text(encoding="utf-8"))
+
+# ---------------------------------------------------------------------------
+# Tab 6 - Sources: where every number comes from
+# ---------------------------------------------------------------------------
+if nav == "Sources":
+    st.subheader("Where the data comes from")
+    st.write("Four public sources. Each row says who publishes it, what we took from it, and which tab it feeds.")
+    SOURCES = pd.DataFrame([
+        {"Source": "FBI Uniform Crime Report, via the Murder Accountability Project",
+         "What we used": "Murders reported and cleared per year, Dallas PD (ORI TXDPD00)",
+         "Coverage": "1965-2025 (MAP update of 2026-08-18)", "Feeds": "Series, What-If, Factor",
+         "Local file": "reports/dallas_series.csv",
+         "Link": "https://www.murderdata.org/p/data-docs.html"},
+        {"Source": "Washington Post homicide database",
+         "What we used": "Dallas homicides with location and arrest status",
+         "Coverage": "2007-2017 (1,567 cases)", "Feeds": "Map",
+         "Local file": "reports/dallas_map.html",
+         "Link": "https://github.com/washingtonpost/data-homicides"},
+        {"Source": "FRED, Federal Reserve Bank of St. Louis",
+         "What we used": "Annual unemployment rate, Dallas-Fort Worth-Arlington area (series LAUMT481910000000003A)",
+         "Coverage": "1990-2025 (downloaded 2026-11-18)", "Feeds": "Factor",
+         "Local file": "reports/factor_merged.csv",
+         "Link": "https://fred.stlouisfed.org/series/LAUMT481910000000003A"},
+        {"Source": "Dallas OpenData, Police Incidents",
+         "What we used": "Murder-type incidents with status, premise, division and coordinates",
+         "Coverage": "2014-2026 (1,169 incidents, pulled live via API)", "Feeds": "Model",
+         "Local file": "reports/feature_importances_casedb.csv",
+         "Link": "https://www.dallasopendata.com/resource/qv6i-rri7.json"},
+    ])
+    rows = ["| Source | What we used | Coverage | Feeds | Link |", "|---|---|---|---|---|"]
+    for r in SOURCES.itertuples(index=False):               # a markdown table wraps long text instead of clipping it
+        rows.append(f"| **{r[0]}** | {r[1]} | {r[2]} | {r[3]} | [Open]({r[5]}) |")
+    st.markdown("\n".join(rows))
+
+    st.markdown("##### Every download and API we called")
+    ENDPOINTS = pd.DataFrame([
+        {"Name": "MAP / FBI UCR homicide archive (UCR65_25.csv)", "Type": "File download",
+         "Called by": "src/get_data.py", "Docs": "https://www.murderdata.org/p/data-docs.html",
+         "Endpoint": "https://www.murderdata.org/p/data-docs.html"},
+        {"Name": "Washington Post homicide-data.csv", "Type": "File download",
+         "Called by": "src/get_data.py", "Docs": "https://github.com/washingtonpost/data-homicides",
+         "Endpoint": "https://raw.githubusercontent.com/washingtonpost/data-homicides/master/homicide-data.csv"},
+        {"Name": "FRED series observations API", "Type": "REST API (key in .env)",
+         "Called by": "src/factor.py", "Docs": "https://fred.stlouisfed.org/docs/api/fred/series_observations.html",
+         "Endpoint": "https://api.stlouisfed.org/fred/series/observations?series_id=LAUMT481910000000003A"},
+        {"Name": "Dallas OpenData, Police Incidents (Socrata)", "Type": "REST API (app token in .env)",
+         "Called by": "src/fetch_city.py", "Docs": "https://dev.socrata.com/foundry/www.dallasopendata.com/qv6i-rri7",
+         "Endpoint": "https://www.dallasopendata.com/resource/qv6i-rri7.json"},
+        {"Name": "OpenStreetMap map tiles", "Type": "Basemap images (via folium)",
+         "Called by": "src/casemap.py", "Docs": "https://www.openstreetmap.org/copyright",
+         "Endpoint": "https://www.openstreetmap.org/"},
+    ])
+    erows = ["| Name | Type | Called by | Docs | Endpoint |", "|---|---|---|---|---|"]
+    for r in ENDPOINTS.itertuples(index=False):
+        erows.append(f"| **{r[0]}** | {r[1]} | `{r[2]}` | [Docs]({r[3]}) | [Open]({r[4]}) |")
+    st.markdown("\n".join(erows))
+    st.caption("API keys and tokens live in a local `.env` file and are never committed to the repository.")
+
+    st.markdown("##### Code that builds each file")
+    st.markdown("""
+- `src/get_data.py` downloads the MAP and Washington Post files into `data/` (not stored in the repo).
+- `src/series.py` turns the MAP file into `reports/dallas_series.csv`.
+- `src/casemap.py` builds the map from the Washington Post file.
+- `src/factor.py` pulls FRED and merges it with the series.
+- `src/fetch_city.py` pulls Dallas OpenData into `case.db`; `src/predict_casedb.py` trains the models.
+""")
+    st.caption("The three crime sources cover different years and define a solved case differently, so we do not "
+               "compare them head to head. All data are aggregate; real victims are in the originals, so no names appear here.")
+
+# ---------------------------------------------------------------------------
+# Tab 7 - Methods: definitions, sources, rules
+# ---------------------------------------------------------------------------
+if nav == "Methods":
+    st.subheader("How to read this dashboard")
+    st.markdown("""
+**Clearance rate** = murders cleared ÷ murders reported in the same year (FBI definition: an arrest, or an
+"exceptional" clearance such as the suspect's death). A case solved this year may have been committed in an earlier
+year, so one year's rate can exceed 100% or jump when old cases close.
+
+**Sources:** see the Sources tab.
+
+**Known limits**
+- 2025 is a partial year (dashed on the chart).
+- 2017-2018 is a suspicious spike and drop, flagged rather than smoothed away.
+- The three sources cover different years and define "unsolved" differently, so they are not compared head to head.
+- The Factor and Model tabs describe association in small samples, not cause.
+
+**Ground rules:** aggregate analysis only. Real victims are in these files, so no names appear in any chart,
+table or commit.
+""")
+
+st.markdown('<div class="site-foot">Data: FBI Uniform Crime Report via the Murder Accountability Project, Washington Post, '
+            'FRED, Dallas OpenData. Aggregate analysis only; no victim names appear anywhere in this app. '
+            'ITSS/OPRE 3312, Isabella\'s Team.</div>', unsafe_allow_html=True)
