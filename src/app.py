@@ -93,8 +93,8 @@ k2.metric(f"Latest full year ({int(last.year)})", f"{last.clearance:.0%}",
 k3.metric(f"Lowest ({int(low.year)})", f"{low.clearance:.0%}")
 k4.metric("Murders reported, latest full year", f"{int(last.reported):,}")
 
-tab_series, tab_map, tab_whatif, tab_factor, tab_model, tab_methods = st.tabs(
-    ["Series", "Map", "What-If", "Factor", "Model", "Methods"])
+tab_series, tab_map, tab_whatif, tab_factor, tab_model, tab_sources, tab_methods = st.tabs(
+    ["Series", "Map", "What-If", "Factor", "Model", "Sources", "Methods"])
 
 # ---------------------------------------------------------------------------
 # Tab 1 - Series: annotated, hoverable trend with three views
@@ -282,7 +282,74 @@ with tab_model:
         st.markdown(MODEL_NOTES_MD.read_text(encoding="utf-8"))
 
 # ---------------------------------------------------------------------------
-# Tab 6 - Methods: definitions, sources, rules
+# Tab 6 - Sources: where every number comes from
+# ---------------------------------------------------------------------------
+with tab_sources:
+    st.subheader("Where the data comes from")
+    st.write("Four public sources. Each row says who publishes it, what we took from it, and which tab it feeds.")
+    SOURCES = pd.DataFrame([
+        {"Source": "FBI Uniform Crime Report, via the Murder Accountability Project",
+         "What we used": "Murders reported and cleared per year, Dallas PD (ORI TXDPD00)",
+         "Coverage": "1965-2025 (MAP update of 2026-08-18)", "Feeds": "Series, What-If, Factor",
+         "Local file": "reports/dallas_series.csv",
+         "Link": "https://www.murderdata.org/p/data-docs.html"},
+        {"Source": "Washington Post homicide database",
+         "What we used": "Dallas homicides with location and arrest status",
+         "Coverage": "2007-2017 (1,567 cases)", "Feeds": "Map",
+         "Local file": "reports/dallas_map.html",
+         "Link": "https://github.com/washingtonpost/data-homicides"},
+        {"Source": "FRED, Federal Reserve Bank of St. Louis",
+         "What we used": "Annual unemployment rate, Dallas-Fort Worth-Arlington area (series LAUMT481910000000003A)",
+         "Coverage": "1990-2025 (downloaded 2026-11-18)", "Feeds": "Factor",
+         "Local file": "reports/factor_merged.csv",
+         "Link": "https://fred.stlouisfed.org/series/LAUMT481910000000003A"},
+        {"Source": "Dallas OpenData, Police Incidents",
+         "What we used": "Murder-type incidents with status, premise, division and coordinates",
+         "Coverage": "2014-2026 (1,169 incidents, pulled live via API)", "Feeds": "Model",
+         "Local file": "reports/feature_importances_casedb.csv",
+         "Link": "https://www.dallasopendata.com/resource/qv6i-rri7.json"},
+    ])
+    rows = ["| Source | What we used | Coverage | Feeds | Link |", "|---|---|---|---|---|"]
+    for r in SOURCES.itertuples(index=False):               # a markdown table wraps long text instead of clipping it
+        rows.append(f"| **{r[0]}** | {r[1]} | {r[2]} | {r[3]} | [Open]({r[5]}) |")
+    st.markdown("\n".join(rows))
+
+    st.markdown("##### Every download and API we called")
+    ENDPOINTS = pd.DataFrame([
+        {"Name": "MAP / FBI UCR homicide archive (UCR65_25.csv)", "Type": "File download",
+         "Called by": "src/get_data.py", "Docs": "https://www.murderdata.org/p/data-docs.html",
+         "Endpoint": "https://www.murderdata.org/p/data-docs.html"},
+        {"Name": "Washington Post homicide-data.csv", "Type": "File download",
+         "Called by": "src/get_data.py", "Docs": "https://github.com/washingtonpost/data-homicides",
+         "Endpoint": "https://raw.githubusercontent.com/washingtonpost/data-homicides/master/homicide-data.csv"},
+        {"Name": "FRED series observations API", "Type": "REST API (key in .env)",
+         "Called by": "src/factor.py", "Docs": "https://fred.stlouisfed.org/docs/api/fred/series_observations.html",
+         "Endpoint": "https://api.stlouisfed.org/fred/series/observations?series_id=LAUMT481910000000003A"},
+        {"Name": "Dallas OpenData, Police Incidents (Socrata)", "Type": "REST API (app token in .env)",
+         "Called by": "src/fetch_city.py", "Docs": "https://dev.socrata.com/foundry/www.dallasopendata.com/qv6i-rri7",
+         "Endpoint": "https://www.dallasopendata.com/resource/qv6i-rri7.json"},
+        {"Name": "OpenStreetMap map tiles", "Type": "Basemap images (via folium)",
+         "Called by": "src/casemap.py", "Docs": "https://www.openstreetmap.org/copyright",
+         "Endpoint": "https://www.openstreetmap.org/"},
+    ])
+    st.dataframe(ENDPOINTS, hide_index=True, width="stretch", column_config={
+        "Docs": st.column_config.LinkColumn("Docs", display_text="Docs"),
+        "Endpoint": st.column_config.LinkColumn("Endpoint", display_text="Open")})
+    st.caption("API keys and tokens live in a local `.env` file and are never committed to the repository.")
+
+    st.markdown("##### Code that builds each file")
+    st.markdown("""
+- `src/get_data.py` downloads the MAP and Washington Post files into `data/` (not stored in the repo).
+- `src/series.py` turns the MAP file into `reports/dallas_series.csv`.
+- `src/casemap.py` builds the map from the Washington Post file.
+- `src/factor.py` pulls FRED and merges it with the series.
+- `src/fetch_city.py` pulls Dallas OpenData into `case.db`; `src/predict_casedb.py` trains the models.
+""")
+    st.caption("The three crime sources cover different years and define a solved case differently, so we do not "
+               "compare them head to head. All data are aggregate; real victims are in the originals, so no names appear here.")
+
+# ---------------------------------------------------------------------------
+# Tab 7 - Methods: definitions, sources, rules
 # ---------------------------------------------------------------------------
 with tab_methods:
     st.subheader("How to read this dashboard")
@@ -291,11 +358,7 @@ with tab_methods:
 "exceptional" clearance such as the suspect's death). A case solved this year may have been committed in an earlier
 year, so one year's rate can exceed 100% or jump when old cases close.
 
-**Sources**
-- **FBI Uniform Crime Report via the Murder Accountability Project** - Dallas PD (`TXDPD00`), 1965-2025. Powers Series, What-If and Factor.
-- **Washington Post homicide database** - Dallas, 2007-2017. Powers the Map.
-- **Dallas OpenData, Police Incidents** - live API pull stored in `case.db`. Powers the Model tab.
-- **FRED** - DFW-area annual unemployment rate (`LAUMT481910000000003A`). Powers the Factor tab.
+**Sources:** see the Sources tab.
 
 **Known limits**
 - 2025 is a partial year (dashed on the chart).
