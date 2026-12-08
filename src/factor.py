@@ -27,6 +27,7 @@ SERIES_CSV = Path("reports/dallas_series.csv")                     # our week 9 
 FACTOR_CSV = Path("data/dallas_unemployment.csv")                  # cache of the factor: fetch once, reuse forever
 MERGED_CSV = Path("reports/factor_merged.csv")                     # the merged dataset (one of the lab's products)
 SUMMARY_TXT = Path("reports/factor_ols_summary.txt")               # both OLS summaries, saved for the PR
+RESULTS_CSV = Path("reports/factor_results.csv")                   # the numbers the dashboard reads (so the app computes nothing)
 
 
 def fetch_factor() -> pd.DataFrame:
@@ -66,6 +67,8 @@ def read_ols(model, term: str) -> dict:
         "p": model.pvalues[term],                                 # could chance alone produce a slope this big? (small = unlikely)
         "r2": model.rsquared,                                     # share of the ups and downs in clearance the model explains
         "n": int(model.nobs),                                     # how many yearly observations the model actually used
+        "ci_low": model.conf_int().loc[term, 0],                  # 95% confidence interval for the slope: low end
+        "ci_high": model.conf_int().loc[term, 1],                 # ... and high end
     }
 
 
@@ -114,11 +117,13 @@ def main() -> None:
     print(f"(coef is in clearance-rate units: {r1['coef'] * 100:+.2f} percentage points of clearance "
           f"per +1 point of unemployment)")
 
+    pd.DataFrame([{"variant": "same_year", **r1}, {"variant": "lag1", **r2}]).to_csv(RESULTS_CSV, index=False)   # for the app
+
     # ---- 6. save both full summaries so they can go in the PR -------------------------------------
     SUMMARY_TXT.write_text(                                       # one text file holding both regression tables
         HYPOTHESIS + "\n\nPRIMARY MODEL\n" + str(m1.summary()) +
         "\n\nLAG-1 VARIANT\n" + str(m2.summary()) + "\n", encoding="utf-8")
-    print(f"\nsaved: {MERGED_CSV}, {SUMMARY_TXT}")
+    print(f"\nsaved: {MERGED_CSV}, {SUMMARY_TXT}, {RESULTS_CSV}")
 
 
 if __name__ == "__main__":                                        # only runs when executed directly: python -m src.factor

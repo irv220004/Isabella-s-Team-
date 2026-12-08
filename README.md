@@ -7,8 +7,9 @@ Fall 2026.
 (also at http://45.33.11.101:8501). It runs on a Linode Nanode in the Dallas datacenter, as a systemd service
 (`clearance`), with nginx forwarding port 80 to Streamlit on 8501.
 
-<!-- TODO squad: take a screenshot of the live URL on a phone (off wifi), save it as docs/phone_screenshot.png, commit it -->
-![The live app on a phone](docs/phone_screenshot.png)
+<img src="docs/phone_screenshot.png" alt="The Dallas Clearance Project dashboard open on a phone, dark mode: in 1965 Dallas police cleared 94% of reported murders, by 2024 it was 46%" width="320">
+
+*The live app loaded on a phone (dark mode).*
 
 ## What's in the app
 
@@ -18,8 +19,9 @@ Fall 2026.
 | Compare | Dallas against the US rate and the 15 departments with the most murders | `reports/national_series.csv`, `reports/peer_cities.csv` |
 | Map | 1,567 Dallas homicides, 2007–2017, colored by arrest outcome | `reports/dallas_map.html` |
 | What-If | How many more cases would have been cleared at a chosen rate, with the honesty caption | `reports/dallas_series.csv` |
-| Factor | Is DFW unemployment associated with clearance? (OLS) | `reports/factor_merged.csv`, `reports/factor_writeup.md` |
+| Factor | Is DFW unemployment associated with clearance? (OLS) | `reports/factor_merged.csv`, `reports/factor_results.csv`, `reports/factor_writeup.md` |
 | Model | What predicts an unsolved case, said carefully | `reports/feature_importances_casedb.csv`, `reports/model_notes_casedb.md` |
+| Timing | Are murders at some times of day, days of the week or police shifts solved less often? (city feed only) | `reports/timing_casedb.csv` |
 | Sources | Every dataset and API, with links | — |
 | Methods | Definitions, known limits, and the reporting-gap audit | `reports/reporting_gap.csv` |
 
@@ -56,7 +58,7 @@ The app computes nothing new. Every number in it comes from a committed file in 
   clearance happens, even for a case from an earlier year. Used in the Series, Compare, What-If and Factor tabs and
   in `dallas_series.csv`.
 - **WaPo "closed by arrest":** arrest only. Used in the Map tab.
-- **City feed "unsolved":** `status` is Open or Suspended. Used in the Model tab.
+- **City feed "unsolved":** `status` is Open or Suspended. Used in the Model and Timing tabs.
 - These are not interchangeable. Where more than one appears, the label says which.
 
 ### Known gaps
@@ -86,8 +88,9 @@ From a fresh clone, in the repo root:
     python -m src.casemap       # reports/dallas_map.html
     python -m src.context       # reports/national_series.csv, reports/peer_cities.csv
     python -m src.fetch_city    # data/case.db
-    python -m src.factor        # reports/factor_merged.csv, factor_ols_summary.txt
+    python -m src.factor        # reports/factor_merged.csv, factor_results.csv, factor_ols_summary.txt
     python -m src.predict_casedb   # reports/feature_importances_casedb.csv, model_notes_casedb.md
+    python -m src.timing        # reports/timing_casedb.csv
     python -m src.gap           # reports/reporting_gap.csv
     streamlit run src/app.py    # http://localhost:8501
 

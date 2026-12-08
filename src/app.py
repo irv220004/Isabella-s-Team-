@@ -8,10 +8,11 @@ from pathlib import Path                         # builds file paths that work o
 
 from string import Template                      # fills $names in the CSS block
 
+import re                                        # pulls numbers back out of our own report files
+
 import altair as alt                             # declarative charts: hover, annotations, layers
 import numpy as np                               # sign tests for the logistic-coefficient chart
 import pandas as pd                              # the DataFrame library - reads our CSVs
-import statsmodels.api as sm                     # OLS fit for the Factor tab (same method as src/factor.py)
 import streamlit as st                           # turns this Python script into a webpage
 import streamlit.components.v1 as components     # lets us embed week 10's folium map HTML
 
@@ -20,16 +21,14 @@ MAP_HTML = Path("reports/dallas_map.html")                           # week 10: 
 NATIONAL_CSV = Path("reports/national_series.csv")                   # context: the US rate, all agencies
 PEERS_CSV = Path("reports/peer_cities.csv")                          # context: the 15 departments with the most murders
 FACTOR_CSV = Path("reports/factor_merged.csv")                       # week 12: clearance + DFW unemployment, 1990-2025
+FACTOR_RESULTS = Path("reports/factor_results.csv")                   # week 12: the regression numbers (written by src/factor.py)
 FACTOR_MD = Path("reports/factor_writeup.md")                        # week 12: the full writeup
 IMPORTANCES_CSV = Path("reports/feature_importances_casedb.csv")     # week 13 (Option B): what the models leaned on
 MODEL_NOTES_MD = Path("reports/model_notes_casedb.md")               # week 13 (Option B): the careful writeup
 GAP_CSV = Path("reports/reporting_gap.csv")                          # week 16: FBI count vs city feed, one row per year (src/gap.py)
+TIMING_CSV = Path("reports/timing_casedb.csv")                       # solve rate by time of day / weekday / shift (src/timing.py)
 
 PARTIAL_YEAR = 2025                              # still being reported (MAP update of 2026-08-18) - never treat it as a full year
-
-# Model scores on held-out data, copied from reports/model_notes_casedb.md (sentence 1).
-MODEL_SCORES = {"Logistic regression": 0.493, "Decision tree": 0.531, "Neural net (MLP)": 0.510}
-BASELINE = 0.500                                 # always guessing the majority class
 
 # Two themes. Chart colors are slots 1-2 of a palette checked with the dataviz validator against each surface
 # (light #f4efe5, dark #1c1a17): lightness band, chroma, color-blind separation and 3:1 contrast all pass.
@@ -51,6 +50,43 @@ CSS = Template("""
   header[data-testid="stHeader"] { background: transparent; }
   #MainMenu, footer, [data-testid="stDecoration"] { visibility: hidden; }
   .block-container { padding-top: 1.2rem; padding-bottom: 3rem; max-width: 1120px; }
+  /* sidebar navigation: the page's own panel color in both modes, so light text never sits on a light sidebar */
+  [data-testid="stSidebar"] { background: $panel; border-right: 1px solid $rule; }
+
+  /* ---- sidebar hide/show button: one clean "panel" icon, always visible ----
+     Streamlit already has a collapse arrow (inside the sidebar) and an expand arrow (top-left when collapsed).
+     We keep that built-in behavior but restyle both buttons so they are easy to find and look like part of the page. */
+  button[aria-label="Collapse sidebar"], button[aria-label="Expand sidebar"] {   /* the two built-in buttons, found by their labels */
+    opacity: 1 !important; visibility: visible !important;   /* Streamlit hides the close arrow until you hover the sidebar; always show it */
+    display: flex; align-items: center; justify-content: center;   /* center the icon inside the button */
+    position: relative;                                       /* lets the icon below be placed relative to this button */
+    width: 2.4rem; height: 2.4rem; padding: 0;               /* a comfortable square tap target */
+    border: 0; border-radius: 6px;                            /* no outline (it made the icon look off-center); soft corners for the hover fill */
+    background: transparent; box-shadow: none; }              /* no box until you hover, no drop shadow */
+  button[aria-label="Collapse sidebar"]:hover, button[aria-label="Expand sidebar"]:hover { background: $rule; }   /* faint fill on hover so it still feels clickable */
+  button[aria-label="Collapse sidebar"] [data-testid="stIconMaterial"],
+  button[aria-label="Expand sidebar"] [data-testid="stIconMaterial"] { display: none !important; }   /* hide Streamlit's default double-arrow glyph */
+  button[aria-label="Collapse sidebar"]::before, button[aria-label="Expand sidebar"]::before {   /* draw our own icon instead */
+    content: ""; display: block; width: 1.3rem; height: 1.3rem;   /* an empty box the size of the icon */
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);   /* pin its center to the button's center, whatever else is inside */
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='$ink_url' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='M9 3v18'/%3E%3C/svg%3E") center / contain no-repeat; }   /* a rounded square with a divider line = "side panel"; stroke color is the page ink color for this mode */
+
+  /* ---- sidebar menu: plain buttons instead of radio bullets ---- */
+  .nav-label { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+    color: $muted; margin: 0.2rem 0 0.4rem 0.2rem; }           /* the small "GO TO" heading above the menu */
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"],
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-primary"] {   /* every menu button (not the hide/show one) */
+    min-height: 2.6rem; padding: 0 0.9rem; border: 0; border-radius: 6px; box-shadow: none;   /* roomy, borderless, soft corners */
+    font-size: 1.02rem; font-weight: 600; }                    /* same type size as the old menu */
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"] { background: transparent; }   /* sections you are NOT on: no fill */
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"] * { color: $ink !important; }  /* ink-colored label */
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"]:hover { background: $rule; }   /* subtle highlight on hover */
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-primary"] { background: $ink; }            /* the section you ARE on: solid ink fill */
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-primary"] * { color: $bg !important; }     /* label in the page background color so it reads on the fill */
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"] div,
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-primary"] div { width: 100%; justify-content: flex-start; }   /* stretch the label area... */
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"] p,
+  [data-testid="stSidebar"] button[data-testid="stBaseButton-primary"] p { text-align: left; }          /* ...and left-align the words */
 
   /* masthead: heavy rule on top, title in a newspaper gothic */
   .masthead { border-top: 6px solid $ink; border-bottom: 1px solid $ink; padding: 0.7rem 0 0.8rem 0; margin-bottom: 0.4rem; }
@@ -125,7 +161,8 @@ def apply_theme(dark: bool) -> dict:
     """Return the palette for this mode and inject the page CSS for it."""
     pal = PALETTES["dark" if dark else "light"]
     extra = Template(DARK_EXTRA).substitute(pal) if dark else ""
-    st.markdown(CSS.substitute(pal, dark_extra=extra), unsafe_allow_html=True)
+    ink_url = pal["ink"].replace("#", "%23")             # a "#" would break the icon's data: web address, so write it as %23
+    st.markdown(CSS.substitute(pal, dark_extra=extra, ink_url=ink_url), unsafe_allow_html=True)   # fill every $name in the CSS and inject it
     return pal
 
 
@@ -175,6 +212,40 @@ def load_gap() -> pd.DataFrame:
     return pd.read_csv(GAP_CSV)                  # columns: year, fbi_reported, city_victims, feed_share, ...
 
 
+@st.cache_data
+def load_timing() -> pd.DataFrame:
+    """Dallas OpenData solve rates by time of day, day of week and police shift (built by src/timing.py)."""
+    return pd.read_csv(TIMING_CSV)
+
+
+@st.cache_data
+def load_factor_results() -> pd.DataFrame:
+    """The two regressions src/factor.py ran: coef, p, R2, n and the 95% interval, one row each."""
+    return pd.read_csv(FACTOR_RESULTS).set_index("variant")
+
+
+def read_model_scores(md: str):
+    """Pull the held-out scores and the baseline back out of model_notes_casedb.md, so the chart can't drift from the notes."""
+    base = re.search(r"majority baseline ([0-9.]+)", md)
+    rows = re.findall(r"^\s*(logistic|tree|mlp)\s+[0-9.]+\s+([0-9.]+)\s*$", md, flags=re.M)
+    names = {"logistic": "Logistic regression", "tree": "Decision tree", "mlp": "Neural net (MLP)"}
+    if not base or len(rows) != 3:
+        return None, None
+    return {names[k]: float(v) for k, v in rows}, float(base.group(1))
+
+
+def hide_blanks(md: str) -> str:
+    """Drop any section of a notes file that still has an unfilled '____' blank, so placeholders never show."""
+    parts = re.split(r"(?m)^(?=## )", md)
+    return "".join(x for x in parts if "____" not in x)
+
+
+def ordinal(n: int) -> str:
+    """1 -> '1st', 2 -> '2nd', 11 -> '11th', 22 -> '22nd'."""
+    suffix = "th" if 11 <= n % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
 def style(chart: alt.Chart, height: int = 380) -> alt.Chart:
     """One look for every chart: quiet grid, no frame, readable axis text."""
     return (chart.properties(height=height)
@@ -198,12 +269,14 @@ full = s[s.year != PARTIAL_YEAR]                 # complete years only, for head
 # Header: title, the finding in one sentence, four key numbers
 # ---------------------------------------------------------------------------
 
+chg = s.set_index("year").clearance.diff()                      # year-over-year change in the rate
+UP, DOWN = int(chg.idxmax()), int(chg.idxmin())                  # the biggest rise and the biggest drop (2017 and 2018 today)
 first, last = full.iloc[0], full.iloc[-1]
 peak, low = full.loc[full.clearance.idxmax()], full.loc[full.clearance.idxmin()]
 st.markdown(
     f'<p class="finding">In {int(first.year)}, Dallas police cleared <b>{first.clearance:.0%}</b> of reported murders. '
     f'By {int(last.year)} it was <b>{last.clearance:.0%}</b>. The decline is long and uneven, '
-    f'and one year, 2017, looks like a data event.</p>',
+    f'and one year, {UP}, looks like a data event.</p>',
     unsafe_allow_html=True)
 
 k1, k2, k3, k4 = st.columns(4)
@@ -213,18 +286,27 @@ k2.metric(f"Latest full year ({int(last.year)})", f"{last.clearance:.0%}",
 k3.metric(f"Lowest ({int(low.year)})", f"{low.clearance:.0%}")
 k4.metric(f"Murders reported ({int(last.year)})", f"{int(last.reported):,}")
 
-NAV = ["Series", "Compare", "Map", "What-If", "Factor", "Model", "Sources", "Methods"]
-nav = st.segmented_control("Section", NAV, default="Series", required=True, key="nav", width="stretch",
-                           label_visibility="collapsed")                  # real buttons; the active one cannot be un-clicked
+NAV = ["Series", "Compare", "Map", "What-If", "Factor", "Model", "Timing", "Sources", "Methods"]
+if "nav" not in st.session_state:                                      # very first visit: no section chosen yet
+    st.session_state.nav = NAV[0]                                      # start on "Series" (the first name in the list)
+st.sidebar.markdown('<p class="nav-label">Go to</p>', unsafe_allow_html=True)   # small heading above the menu (styled by .nav-label)
+for name in NAV:                                                       # one button per section, top to bottom
+    is_current = st.session_state.nav == name                          # True for the section being shown right now
+    clicked = st.sidebar.button(name, key=f"nav_{name}",               # a button in the sidebar; the key keeps each button distinct
+                                type="primary" if is_current else "secondary",   # "primary" = highlighted (current); "secondary" = plain
+                                use_container_width=True)              # stretch to the full sidebar width so it is easy to click
+    if clicked:                                                        # the person just pressed this button
+        st.session_state.nav = name                                    # remember it as the chosen section
+        st.rerun()                                                     # redraw now so the highlight and the page both update at once
+nav = st.session_state.nav                                             # the rest of the app compares this value (if nav == "Series": ...)
 
 # ---------------------------------------------------------------------------
 # Tab 1 - Series: annotated, hoverable trend with three views
 # ---------------------------------------------------------------------------
 if nav == "Series":
     lo, hi = int(s.year.min()), int(s.year.max())
-    c1, c2 = st.columns([2, 3])
-    years = c1.slider("Years", lo, hi, (lo, hi))                         # a two-handled range slider
-    mode = c2.radio("View", ["Clearance rate", "5-year average", "Murders reported vs cleared"], horizontal=True)
+    years = st.sidebar.slider("Years", lo, hi, (lo, hi))                 # two-handled range slider, in the sidebar under the menu
+    mode = st.radio("View", ["Clearance rate", "5-year average", "Murders reported vs cleared"], horizontal=True)
     show_nat = False
     if mode == "Clearance rate":
         show_nat = st.toggle("Compare with the average U.S. police department", value=False)
@@ -262,10 +344,11 @@ if nav == "Series":
         if mode == "5-year average":                                    # faint raw line for context
             layers.append(alt.Chart(view).mark_line(color=GRID, strokeWidth=1.5).encode(
                 x=xax, y=alt.Y("rate_pct:Q", scale=alt.Scale(domain=[0, 100]))))
-        if 2016.5 >= years[0] and 2018.5 <= years[1] + 1 and mode == "Clearance rate":
-            band = pd.DataFrame({"a": [2016.5], "b": [2018.5]})         # the 2017 spike and 2018 drop
+        if UP - 0.5 >= years[0] and DOWN + 0.5 <= years[1] + 1 and mode == "Clearance rate":
+            band = pd.DataFrame({"a": [UP - 0.5], "b": [DOWN + 0.5]})   # the biggest rise and the drop after it
             layers.append(alt.Chart(band).mark_rect(color=ORANGE, opacity=PAL["band"]).encode(x="a:Q", x2="b:Q"))
-            note = pd.DataFrame({"x": [2016.2], "y": [96], "t": ["2017: 80%, then 2018: 40%"]})
+            up_pct, down_pct = s.set_index("year").clearance[[UP, DOWN]] * 100
+            note = pd.DataFrame({"x": [UP - 0.8], "y": [96], "t": [f"{UP}: {up_pct:.0f}%, then {DOWN}: {down_pct:.0f}%"]})
             layers.append(alt.Chart(note).mark_text(align="right", color=ORANGE, fontWeight="bold", fontSize=12)
                           .encode(x="x:Q", y="y:Q", text="t:N"))
         if show_nat:                                                    # the U.S. line sits behind Dallas's, in a quiet tone
@@ -307,8 +390,9 @@ if nav == "Series":
     typical = int(full.reported.median())
     st.caption(f"Why the line jumps around: Dallas records roughly {typical} murders a year, so just 5 more cleared "
                f"cases would lift the rate by about {5 / typical * 100:.0f} points.")
-    st.markdown("**Suspicious year:** 2017 - clearance jumps to 80% in one year (the biggest rise in the series), "
-                "then falls to 40% in 2018 (the biggest drop). Consistent with a backlog being cleared at once "
+    sr = s.set_index("year").clearance * 100
+    st.markdown(f"**Suspicious year:** {UP} - clearance jumps to {sr[UP]:.0f}% in one year (the biggest rise in the series), "
+                f"then falls to {sr[DOWN]:.0f}% in {DOWN} (the biggest drop). Consistent with a backlog being cleared at once "
                 "or a reporting change, not a one-year change in policing. "
                 f"{PARTIAL_YEAR} (dashed) is a partial year and is still being reported.")
     with st.expander("View the data table / download"):
@@ -326,9 +410,30 @@ if nav == "Compare":
     dallas_rate = float(peers.loc[peers.city == "Dallas", "clearance"].iloc[0])
     best, worst = peers.iloc[0], peers.iloc[-1]
     st.subheader("How does Dallas compare?")
-    st.write(f"Take the 15 U.S. police departments that recorded the most murders from 2015 to 2024. "
-             f"Dallas cleared **{dallas_rate:.0%}** of its murders, which puts it **{rank}th of 15**. "
-             f"{best.city} cleared {best.clearance:.0%}. {worst.city} cleared {worst.clearance:.0%}.")
+    if not st.session_state.get("compare_revealed"):                    # guess first, then see the answer
+        st.write(f"Take the {len(peers)} U.S. police departments that recorded the most murders from 2015 to 2024. "
+                 f"Before you look: where do you think Dallas ranks for clearing murders? "
+                 f"(1 = clears the largest share, {len(peers)} = clears the smallest.)")
+        guess = st.select_slider("Your guess", options=list(range(1, len(peers) + 1)), value=(len(peers) + 1) // 2,
+                                 format_func=ordinal)
+        if st.button("Reveal the ranking", type="primary"):
+            st.session_state.compare_revealed = True
+            st.session_state.compare_guess = guess                       # kept after the slider disappears
+            st.rerun()
+    else:
+        guess = st.session_state.compare_guess
+        off = guess - rank                                               # >0: guessed Dallas worse than it is
+        verdict = ("Exactly right." if off == 0 else
+                   f"You were {abs(off)} place{'s' if abs(off) > 1 else ''} too "
+                   f"{'pessimistic' if off > 0 else 'optimistic'} about Dallas.")
+        st.write(f"Take the {len(peers)} U.S. police departments that recorded the most murders from 2015 to 2024. "
+                 f"Dallas cleared **{dallas_rate:.0%}** of its murders, which puts it **{ordinal(rank)} of {len(peers)}**. "
+                 f"{best.city} cleared {best.clearance:.0%}. {worst.city} cleared {worst.clearance:.0%}.")
+        st.markdown(f"**Your guess: {ordinal(guess)}.** {verdict}")
+        if st.button("Guess again"):
+            st.session_state.compare_revealed = False
+            st.rerun()
+if nav == "Compare" and st.session_state.get("compare_revealed"):        # the chart only appears after the reveal
     peers["is_dallas"] = peers.city == "Dallas"
     peers["pct"] = (peers.clearance * 100).round(0).astype(int).astype(str) + "%"
     base_bar = alt.Chart(peers).encode(
@@ -351,8 +456,11 @@ if nav == "Compare":
 # Tab 2 - Map: week 10's folium map, shown not rewritten
 # ---------------------------------------------------------------------------
 if nav == "Map":
-    components.html(MAP_HTML.read_text(encoding="utf-8"), height=620, scrolling=False)
-    st.caption("1,567 Dallas homicides, 2007-2017. Orange = open / no arrest. Source: Washington Post. "
+    map_html = MAP_HTML.read_text(encoding="utf-8")
+    legend = re.findall(r"(?:Open / no arrest|Closed by arrest|Closed without arrest) \((\d+)\)", map_html)   # counts printed in the map's own legend
+    n_cases = f"{sum(int(x) for x in legend):,}" if len(legend) == 3 else "Dallas"
+    components.html(map_html, height=620, scrolling=False)
+    st.caption(f"{n_cases} homicides, 2007-2017. Orange = open / no arrest. Source: Washington Post. "
                "Aggregate view only - no victim names appear anywhere in this app.")
 
 # ---------------------------------------------------------------------------
@@ -389,20 +497,20 @@ if nav == "What-If":
 # ---------------------------------------------------------------------------
 if nav == "Factor":
     st.subheader("Does unemployment move with clearance?")
-    st.write("We hypothesized that higher Dallas-area unemployment goes with **lower** clearance. "
-             "Here is what 36 years of data say.")
+    res_all = load_factor_results()
     lag = st.radio("Unemployment measured", ["Same year", "Prior year (lag 1)"], horizontal=True)
+    res = res_all.loc["same_year" if lag == "Same year" else "lag1"]       # numbers computed by src/factor.py, not here
     f = load_factor().copy()
     f["rate_pct"] = f.clearance * 100
     f["x"] = f.unemployment if lag == "Same year" else f.unemployment.shift(1)
     f = f.dropna(subset=["x"])
-    fit = sm.OLS(f.clearance, sm.add_constant(f.x)).fit()                # same model family as src/factor.py
-    lo_ci, hi_ci = fit.conf_int().loc["x"]
+    st.write("We hypothesized that higher Dallas-area unemployment goes with **lower** clearance. "
+             f"Here is what {int(res.n)} years of data say.")
     a, b, c, d4 = st.columns(4)
-    a.metric("Slope (pts per 1 pt)", f"{fit.params['x'] * 100:+.1f}", help="Percentage points of clearance rate per 1 percentage point of unemployment.")
-    b.metric("p-value", f"{fit.pvalues['x']:.3f}")
-    c.metric("R²", f"{fit.rsquared:.2f}")
-    d4.metric("Years (n)", f"{int(fit.nobs)}")
+    a.metric("Slope (pts per 1 pt)", f"{res.coef * 100:+.1f}", help="Percentage points of clearance rate per 1 percentage point of unemployment.")
+    b.metric("p-value", f"{res.p:.3f}")
+    c.metric("R²", f"{res.r2:.2f}")
+    d4.metric("Years (n)", f"{int(res.n)}")
 
     sc = alt.Chart(f).mark_point(filled=True, size=90, stroke=PAL["bg"], strokeWidth=1.2).encode(
         x=alt.X("x:Q", title="Unemployment rate, DFW area (%)", scale=alt.Scale(zero=False)),
@@ -412,16 +520,17 @@ if nav == "Factor":
                  alt.Tooltip("rate_pct:Q", title="Clearance %", format=".0f")])
     line = alt.Chart(f).transform_regression("x", "rate_pct").mark_line(color=ORANGE, strokeWidth=2.5).encode(
         x="x:Q", y="rate_pct:Q")
-    chart_head("Clearance rate against unemployment, 1990-2025", "One dot per year, darker = more recent. Orange line = least-squares fit.")
+    chart_head(f"Clearance rate against unemployment, {int(f.year.min())}-{int(f.year.max())}", "One dot per year, darker = more recent. Orange line = least-squares fit.")
     st.altair_chart(style(sc + line, 380), width="stretch")
-    verdict = ("not distinguishable from zero at the 5% level" if fit.pvalues["x"] >= 0.05
-               else "only barely below the 5% line, and one of just two models we ran")
-    st.info(f"**Reading it:** the slope is **positive**, the opposite of our hypothesis, and it is {verdict} "
-            f"(95% CI {lo_ci * 100:+.1f} to {hi_ci * 100:+.1f} pts). We do not claim causation: unemployment, "
+    direction = "positive, the opposite of our hypothesis" if res.coef > 0 else "negative, the direction we hypothesized"
+    verdict = ("not distinguishable from zero at the 5% level" if res.p >= 0.05
+               else "below the 5% line, but it is one of only two models we ran, so we do not lean on it")
+    st.info(f"**Reading it:** the slope is **{direction}**, and it is {verdict} "
+            f"(95% CI {res.ci_low * 100:+.1f} to {res.ci_high * 100:+.1f} pts). We do not claim causation: unemployment, "
             "case mix and police staffing all move together over time, the unemployment series covers the whole "
-            "metro area rather than the city, and 36 points is a small sample.")
+            f"metro area rather than the city, and {int(res.n)} points is a small sample.")
     with st.expander("Read the full writeup"):
-        st.markdown(FACTOR_MD.read_text(encoding="utf-8"))
+        st.markdown(hide_blanks(FACTOR_MD.read_text(encoding="utf-8")))
 
 # ---------------------------------------------------------------------------
 # Tab 5 - Model: what predicts an unsolved case, said carefully (week 13)
@@ -430,14 +539,19 @@ if nav == "Model":
     st.subheader("What predicts an unsolved case? (said carefully)")
     st.write("Short answer: **not much.** Every model lands within a few points of a coin flip on cases it had not seen.")
 
+    notes_md = MODEL_NOTES_MD.read_text(encoding="utf-8")
+    MODEL_SCORES, BASELINE = read_model_scores(notes_md)                 # read back out of the notes file, never typed here
+    if MODEL_SCORES is None:
+        st.warning("Could not read the model scores from reports/model_notes_casedb.md.")
+        MODEL_SCORES, BASELINE = {}, 0.5
     sc_df = pd.DataFrame({"model": list(MODEL_SCORES), "accuracy": list(MODEL_SCORES.values())})
     dots = alt.Chart(sc_df).mark_point(filled=True, size=220, color=BLUE).encode(
         y=alt.Y("model:N", sort="-x", title=None),
         x=alt.X("accuracy:Q", title="Accuracy on held-out cases", scale=alt.Scale(domain=[0.40, 0.65]), axis=alt.Axis(values=[0.40, 0.45, 0.50, 0.55, 0.60, 0.65], format=".2f")),
         tooltip=["model:N", alt.Tooltip("accuracy:Q", format=".3f")])
-    base_rule = alt.Chart(pd.DataFrame({"x": [BASELINE], "t": ["Baseline: always guess the majority (0.500)"]})
+    base_rule = alt.Chart(pd.DataFrame({"x": [BASELINE], "t": [f"Baseline: always guess the majority ({BASELINE:.3f})"]})
                           ).mark_rule(color=ORANGE, strokeDash=[5, 4], strokeWidth=2).encode(x="x:Q")
-    base_text = alt.Chart(pd.DataFrame({"x": [BASELINE], "t": ["baseline 0.500"]})).mark_text(
+    base_text = alt.Chart(pd.DataFrame({"x": [BASELINE], "t": [f"baseline {BASELINE:.3f}"]})).mark_text(
         color=ORANGE, align="left", dx=6, dy=-62, fontWeight="bold").encode(x="x:Q", text="t:N")
     chart_head("Accuracy on cases the models had not seen", "The dashed line is the score from always guessing the majority outcome.")
     st.altair_chart(style((dots + base_rule + base_text).properties(padding={"top": 22}), 200), width="stretch")
@@ -464,7 +578,57 @@ if nav == "Model":
     st.caption("`lon` and `lat` rank high. Treat that as a flag about the data: location can stand in for neighborhood, "
                "record-keeping year or how a division codes cases. These are hints about the data and say nothing about what causes murders to go unsolved.")
     with st.expander("Read the full model notes (three careful sentences, limitations)"):
-        st.markdown(MODEL_NOTES_MD.read_text(encoding="utf-8"))
+        st.markdown(hide_blanks(notes_md))
+
+# ---------------------------------------------------------------------------
+# Tab - Timing: are murders at some hours, days or shifts solved less often? (Dallas OpenData only)
+# ---------------------------------------------------------------------------
+if nav == "Timing":
+    t = load_timing()
+    overall = float(t.overall_rate.iloc[0])
+    st.subheader("Does it matter when a murder happens?")
+    st.write("The usual story: a killing at 2 a.m. on a weekend has fewer sober witnesses and a tired shift on duty, "
+             "so it should be harder to solve. Here is what Dallas police records say.")
+    view = st.radio("Group cases by", ["Time of day", "Day of week", "Police shift"], horizontal=True)
+    v = t[t.view == view].sort_values("order")
+    p = float(v.p_value.iloc[0])
+    hi_row, lo_row = v.loc[v.rate.idxmax()], v.loc[v.rate.idxmin()]
+
+    a, b, c = st.columns(3)
+    a.metric("Solved, all cases", f"{overall:.0%}")
+    b.metric(f"Highest: {hi_row.group}", f"{hi_row.rate:.0%}", f"{int(hi_row.cases)} cases", delta_color="off")
+    c.metric(f"Lowest: {lo_row.group}", f"{lo_row.rate:.0%}", f"{int(lo_row.cases)} cases", delta_color="off")
+
+    v = v.assign(pct=v.rate * 100, lo=v.ci_lo * 100, hi=v.ci_hi * 100)
+    yax = alt.Y("group:N", sort=list(v.group), title=None)
+    xax = alt.X("pct:Q", title="Cases solved (%)", scale=alt.Scale(domain=[25, 80]))
+    tips = [alt.Tooltip("group:N", title=view), alt.Tooltip("pct:Q", title="Solved %", format=".0f"),
+            alt.Tooltip("cases:Q", title="Cases"), alt.Tooltip("solved:Q", title="Solved"),
+            alt.Tooltip("lo:Q", title="95% range from", format=".0f"), alt.Tooltip("hi:Q", title="95% range to", format=".0f")]
+    bars = alt.Chart(v).mark_rule(color=PAL["neutral"], strokeWidth=3).encode(y=yax, x="lo:Q", x2="hi:Q", tooltip=tips)
+    dots = alt.Chart(v).mark_point(filled=True, size=160, color=BLUE, opacity=1).encode(y=yax, x=xax, tooltip=tips)
+    ref = alt.Chart(pd.DataFrame({"x": [overall * 100]})).mark_rule(color=ORANGE, strokeDash=[5, 4], strokeWidth=2).encode(x="x:Q")
+    chart_head(f"Share of Dallas murders solved, by {view.lower()}",
+               "Blue dot = share solved. Grey bar = the range the true rate plausibly falls in (95%). "
+               "Dashed orange line = all cases.")
+    st.altair_chart(style(bars + ref + dots, 60 + 44 * len(v)), width="stretch")
+
+    gap = (hi_row.rate - lo_row.rate) * 100
+    if p >= 0.05:
+        overlap = "the grey ranges overlap and " if hi_row.ci_lo < lo_row.ci_hi else ""
+        st.info(f"**Reading it:** the gap between the best and worst group is {gap:.0f} points, but {overlap}"
+                f"a test says differences this size could easily be chance (p = {p:.2f}). In Dallas, *when* a "
+                "murder happens tells you little about whether it gets solved. The usual story does not show up here.")
+    else:
+        st.info(f"**Reading it:** the gap between the best and worst group is {gap:.0f} points, and a test says it is "
+                f"unlikely to be chance alone (p = {p:.3f}). That is an association, not a cause: the kind of case that "
+                "happens at that time may differ, not just the hour.")
+    notes = ["Source: Dallas OpenData Police Incidents, murder-type cases 2014-2026 (2026 is a partial year). "
+             "Solved = any status other than Open or Suspended, the same rule as the Model tab."]
+    if view == "Time of day":
+        notes.append(f"{int(t.unknown_time.iloc[0])} cases logged at exactly 00:00 are left out of this view: "
+                     "that time appears far more often than any other and marks an unknown time, not midnight.")
+    st.caption(" ".join(notes))
 
 # ---------------------------------------------------------------------------
 # Tab 6 - Sources: where every number comes from
@@ -490,7 +654,7 @@ if nav == "Sources":
          "Link": "https://fred.stlouisfed.org/series/LAUMT481910000000003A"},
         {"Source": "Dallas OpenData, Police Incidents",
          "What we used": "Murder-type incidents with status, premise, division and coordinates",
-         "Coverage": "2014-2026 (1,169 incidents, pulled live via API)", "Feeds": "Model",
+         "Coverage": "2014-2026 (1,169 incidents, pulled live via API)", "Feeds": "Model, Timing",
          "Local file": "reports/feature_importances_casedb.csv",
          "Link": "https://www.dallasopendata.com/resource/qv6i-rri7.json"},
     ])
@@ -531,6 +695,7 @@ if nav == "Sources":
 - `src/casemap.py` builds the map from the Washington Post file.
 - `src/factor.py` pulls FRED and merges it with the series.
 - `src/fetch_city.py` pulls Dallas OpenData into `case.db`; `src/predict_casedb.py` trains the models.
+- `src/timing.py` builds `reports/timing_casedb.csv` (solve rate by time of day, weekday and shift) from `case.db`.
 """)
     st.caption("The three crime sources cover different years and define a solved case differently, so we do not "
                "compare them head to head. All data are aggregate; real victims are in the originals, so no names appear here.")
