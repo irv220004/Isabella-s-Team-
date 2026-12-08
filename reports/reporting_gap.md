@@ -39,8 +39,9 @@ Every number on this page comes from `reports/reporting_gap.csv`, which `python 
 reported, so 2025's feed share is overstated. The 2015–2025 totals above include 2025. Without it (2015–2024),
 the feed shows 984 of 1,909 (52%), the same share.
 
-Two rows in `case.db` carry impossible years and are left out by the `2014–2025` filter (also flagged in
-`src/queries.py`). The city's 55 rows for 2026 have no FBI year to compare with yet.
+Two rows in the 2026-12-02 fetch carried impossible years and were left out by the `2014–2025` filter (also flagged in
+`src/queries.py`). The newest fetch (2026-12-08) has none, and `python -m src.gap` prints the current count, so this
+number can change with every fetch. The city's 55 rows for 2026 have no FBI year to compare with yet.
 
 The two clearance columns use **different definitions** and should not be read as one rate measured twice. The FBI
 column counts clearances in the year they happen, including older cases. The city column is the share of that year's
@@ -53,9 +54,25 @@ The week 11 supplement lists four candidate explanations. Here is what our data 
 | Explanation | Can we test it? | What we found |
 |---|---|---|
 | **One row per incident, not per victim** (a double murder counted once) | **Yes** | **Ruled out.** Every feed row is a victim (`involvement = Victim` on all 1,169 rows), and there are 1.03 victims per incident number. Multi-victim incidents already get one row per victim, so this cannot explain a 48% shortfall. |
-| **Cases first coded as another offense** (aggravated assault, death investigation) and reclassified later | **Partly** | **Supported.** The course handout's fetch (published before 2026-11-09) matches ours exactly for 2014–2017, but ours is higher for every year from 2018 to 2024: 2018 +3, 2019 +5, 2020 +7, 2021 +12, 2022 +16, 2023 +13, 2024 +13. Rows are being added to the public feed after the fact. We cannot see how many are still coded as something else, because we only fetched murder-type offenses. |
+| **Cases first coded as another offense** (aggravated assault, death investigation) and reclassified later | **Partly** | **Consistent with, not tested.** The course handout's fetch (published before 2026-11-09) matches ours exactly for 2014–2017, but ours is higher for every year from 2018 to 2024: 2018 +3, 2019 +5, 2020 +7, 2021 +12, 2022 +16, 2023 +13, 2024 +13. The feed is being revised after publication. That fits late reclassification, but it fits late data entry just as well, and we cannot tell them apart: we only fetched murder-type offenses, so we cannot see how many cases are still coded as something else. |
 | **Privacy filtering** before publication | No | The city says rows are filtered for privacy but does not say how many. Nothing in the feed lets us count what was removed. |
 | **The feed is a research copy, not the system of record** | No | The city names the DPD Crime Analytics Dashboard as authoritative. We did not pull from it. |
+
+## A third voice: the Washington Post
+
+The Post's Dallas file (2007 to early 2017) agrees with the FBI count. For 2007–2016 it lists **1,522** cases against
+**1,537** in the FBI series, or **99%**, and no single year is more than 4.3% off (2014 is the largest). So the city
+feed is the outlier, not the Post. The Post's file has only 45 cases for 2017 because it ends early that year.
+Source: `reports/reporting_gap_wapo.csv`, built by `python -m src.gap` from `data/wapo_dallas.csv`.
+
+## Same year, different clearance numbers
+
+The course's week 1 deck, citing a CBS News investigation
+(https://www.cbsnews.com/texas/news/crime-without-punishment-dallas-forth-worth-homicide-clearance-rate/), says Dallas
+police reported a **78%** murder clearance rate for 2020 while FBI records showed **39%**. Today's MAP series gives
+**52.6%** for 2020 (`fbi_clearance` in `reports/reporting_gap.csv`). We have not found out why. MAP may have updated
+after Dallas corrected its records, but we have not verified that, and we did not get the department's own yearly
+clearance rates, which would be the other half of this comparison.
 
 **What we cannot claim:** that the FBI number is "right" and the feed "wrong," or the reverse. We also cannot claim
 that the gap is shrinking; the 2025 share is inflated by a partial FBI year. What we can say: the public feed is
@@ -79,7 +96,7 @@ The first five come from week 9's checks in `src/series.py`; the rest come from 
 | 2016–2017 | Feed | Feed share peaks at 71% both years, then falls to 48% in 2018 | Something about how 2016–2017 rows were published differs from later years; we cannot see what |
 | 2017 | FBI | Clearance jumps to 79.6% (+29.9 points, the biggest rise in 61 years) | A backlog cleared at once. The city's own status for 2017 victims is 55.5%, in line with nearby years, so the spike appears only in the FBI count, which credits clearances to the year they happen |
 | 2018 | Both | FBI clearance falls to 39.9% (−39.8 points, the biggest drop); the feed share falls from 71% to 48% | The mirror image of 2017 on the FBI side; the feed drop is separate and unexplained |
-| 2019–2021 | Feed | Lowest full-year feed shares (43%, 41%, 45%), even though 2020 had the most FBI-counted murders (247) | Feed undercounting is worst in the highest-murder years |
+| 2019–2021 | Feed | Lowest full-year feed shares (43%, 41%, 45%), even though 2020 had the most FBI-counted murders (247) | The lowest full-year shares fall in 2019–2021, which includes the year with the most FBI-counted murders. 2023 (242 murders) is higher at 48%, so this is a pattern to watch, not a rule |
 | 2018–2024 | Feed | Counts are higher in our 2026-12-02 fetch than in the course handout's earlier fetch | The feed is revised after publication; any count from it is dated by its fetch |
 | 2025 | FBI | Partial year | Both counts and rate are provisional |
 
@@ -88,7 +105,7 @@ The first five come from week 9's checks in `src/series.py`; the rest come from 
 ```bash
 python -m src.series        # reports/dallas_series.csv
 python -m src.fetch_city    # data/case.db (needs DALLAS_APP_TOKEN in .env)
-python -m src.gap           # reports/reporting_gap.csv + the numbers above
+python -m src.gap           # reports/reporting_gap.csv + reporting_gap_wapo.csv + the numbers above
 ```
 
 The 2018–2024 counts will be different if you fetch later: the feed keeps changing (see the register above).
