@@ -1,0 +1,4 @@
+model,train,test,baseline,rows
+logistic,0.605,0.547,0.519,1153
+tree,0.595,0.55,0.519,1153
+mlp,0.99,0.557,0.519,1153

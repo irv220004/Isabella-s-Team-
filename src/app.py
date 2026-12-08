@@ -25,6 +25,9 @@ FACTOR_RESULTS = Path("reports/factor_results.csv")                   # week 12:
 FACTOR_MD = Path("reports/factor_writeup.md")                        # week 12: the full writeup
 IMPORTANCES_CSV = Path("reports/feature_importances_casedb.csv")     # week 13 (Option B): what the models leaned on
 MODEL_NOTES_MD = Path("reports/model_notes_casedb.md")               # week 13 (Option B): the careful writeup
+GAP_WAPO_CSV = Path("reports/reporting_gap_wapo.csv")                # week 16: the Washington Post count beside the FBI count (src/gap.py)
+SUSPICIOUS_CSV = Path("reports/suspicious_years.csv")                # the five most suspicious years, one-line reasons (src/series.py)
+STABILITY_CSV = Path("reports/model_stability_casedb.csv")           # the Option B models re-trained on the newest pull (src/model_check.py)
 GAP_CSV = Path("reports/reporting_gap.csv")                          # week 16: FBI count vs city feed, one row per year (src/gap.py)
 TIMING_CSV = Path("reports/timing_casedb.csv")                       # solve rate by time of day / weekday / shift (src/timing.py)
 
@@ -218,6 +221,18 @@ def load_gap() -> pd.DataFrame:
 
 
 @st.cache_data
+def load_gap_wapo() -> pd.DataFrame:
+    """The FBI count and the Washington Post count for 2007-2017 (built by src/gap.py)."""
+    return pd.read_csv(GAP_WAPO_CSV)
+
+
+@st.cache_data
+def load_suspicious() -> pd.DataFrame:
+    """The five most suspicious years, each with a one-line reason (written by src/series.py)."""
+    return pd.read_csv(SUSPICIOUS_CSV)
+
+
+@st.cache_data
 def load_timing() -> pd.DataFrame:
     """Dallas OpenData solve rates by time of day, day of week and police shift (built by src/timing.py)."""
     return pd.read_csv(TIMING_CSV)
@@ -274,6 +289,8 @@ full = s[s.year != PARTIAL_YEAR]                 # complete years only, for head
 # Header: title, the finding in one sentence, four key numbers
 # ---------------------------------------------------------------------------
 
+_g = load_gap(); _g = _g[_g.year.between(2015, 2024)]          # years both counts are complete
+_feed_share = _g.city_victims.sum() / _g.fbi_reported.sum()      # the headline: how much of the FBI count the city feed shows
 chg = s.set_index("year").clearance.diff()                      # year-over-year change in the rate
 UP, DOWN = int(chg.idxmax()), int(chg.idxmin())                  # the biggest rise and the biggest drop (2017 and 2018 today)
 first, last = full.iloc[0], full.iloc[-1]
@@ -281,7 +298,8 @@ peak, low = full.loc[full.clearance.idxmax()], full.loc[full.clearance.idxmin()]
 st.markdown(
     f'<p class="finding">In {int(first.year)}, Dallas police cleared <b>{first.clearance:.0%}</b> of reported murders. '
     f'By {int(last.year)} it was <b>{last.clearance:.0%}</b>. The decline is long and uneven, '
-    f'and one year, {UP}, looks like a data event.</p>',
+    f'and one year, {UP}, looks like a data event. And Dallas\'s own public incident feed lists only '
+    f'<b>{_feed_share:.0%}</b> as many murders as the FBI series.</p>',
     unsafe_allow_html=True)
 
 k1, k2, k3, k4 = st.columns(4)
@@ -291,7 +309,7 @@ k2.metric(f"Latest full year ({int(last.year)})", f"{last.clearance:.0%}",
 k3.metric(f"Lowest ({int(low.year)})", f"{low.clearance:.0%}")
 k4.metric(f"Murders reported ({int(last.year)})", f"{int(last.reported):,}")
 
-NAV = ["Series", "Compare", "Map", "What-If", "Factor", "Model", "Timing", "Sources", "Methods"]
+NAV = ["Series", "Gap", "Compare", "Map", "What-If", "Factor", "Model", "Timing", "Sources", "Methods"]
 if "nav" not in st.session_state:                                      # very first visit: no section chosen yet
     st.session_state.nav = NAV[0]                                      # start on "Series" (the first name in the list)
 st.sidebar.markdown('<p class="nav-label">Go to</p>', unsafe_allow_html=True)   # small heading above the menu (styled by .nav-label)
@@ -346,7 +364,7 @@ if nav == "Series":
         chart = lines + dots + pick + rule
     else:
         ycol = "rate_pct" if mode == "Clearance rate" else "rate_5yr"
-        ytitle = "Murders cleared (% of reported)" if ycol == "rate_pct" else "5-year average clearance (%)"
+        ytitle = "Murders cleared (% of reported), FBI definition" if ycol == "rate_pct" else "5-year average clearance (%), FBI definition"
         yax = alt.Y(f"{ycol}:Q", title=ytitle, scale=alt.Scale(domain=[0, 100]))
         layers = []
         if mode == "5-year average":                                    # faint raw line for context
@@ -403,11 +421,102 @@ if nav == "Series":
                 f"then falls to {sr[DOWN]:.0f}% in {DOWN} (the biggest drop). Consistent with a backlog being cleared at once "
                 "or a reporting change, not a one-year change in policing. "
                 f"{PARTIAL_YEAR} (dashed) is a partial year and is still being reported.")
+    with st.expander("The five most suspicious years, and why"):
+        for r in load_suspicious().itertuples():
+            st.markdown(f"**{r.year}** ({r.clearance:.0%}; {r.cleared} cleared of {r.reported} reported): {r.reason}")
+        st.caption("Reasons are our reading of the numbers, not confirmed causes. Rates over 100% are possible under the FBI "
+                   "definition because old cases cleared this year count; none of Dallas's 61 years exceeds 100%. "
+                   "The full register, including the reporting-gap years, is in reports/reporting_gap.md.")
     with st.expander("View the data table / download"):
         tbl = s.assign(clearance=s.clearance.round(3), cleared=s.cleared.astype(int))
         st.markdown('<div class="scroll-table" style="max-height:340px">' + tbl.to_html(index=False, border=0) + "</div>",
                     unsafe_allow_html=True)
         st.download_button("Download dallas_series.csv", s.to_csv(index=False), "dallas_series.csv", "text/csv")
+
+# ---------------------------------------------------------------------------
+# Tab - Gap: the reporting-gap audit (FBI count vs the city's feed vs the Washington Post)
+# ---------------------------------------------------------------------------
+if nav == "Gap":
+    g = load_gap()                                                       # src/gap.py: year, fbi_reported, city_victims, feed_share, ...
+    wpg = load_gap_wapo()                                                # src/gap.py: year, fbi_reported, wapo_cases
+    f2 = g[g.year.between(2015, 2024)]                                   # years where both counts are complete
+    fbi_n, city_n = int(f2.fbi_reported.sum()), int(f2.city_victims.sum())
+    ok = wpg[wpg.year <= 2016]                                           # the Post's file is cut off in early 2017
+    wp_share = ok.wapo_cases.sum() / ok.fbi_reported.sum()
+    st.subheader("Three counts of the same murders")
+    st.write("Dallas reports its murders to the FBI. The city also publishes its own incident feed, and the Washington "
+             "Post compiled a third list. They should agree. They do not.")
+    a1, a2, a3 = st.columns(3)
+    a1.metric("FBI count, 2015-2024", f"{fbi_n:,}")
+    a2.metric("City public feed, same years", f"{city_n:,}")
+    a3.metric("Share the feed shows", f"{city_n / fbi_n:.0%}")
+    st.write(f"The Washington Post's file, by contrast, lines up with the FBI ({wp_share:.0%} for 2007-2016). "
+             "So the city feed is the outlier. We have not found out why.")
+
+    wide = s[["year", "reported"]].rename(columns={"reported": "fbi"})
+    wide = wide[(wide.year >= 2007) & (wide.year != PARTIAL_YEAR)]       # 2025 is partial in the FBI series: leave it off the line
+    wide = wide.merge(wpg[wpg.year <= 2016][["year", "wapo_cases"]], on="year", how="left")
+    wide = wide.merge(g[g.year >= 2015][["year", "city_victims", "feed_share"]], on="year", how="left")   # 2014 is a half year in the feed
+    names = {"fbi": "FBI / MAP", "wapo_cases": "Washington Post", "city_victims": "City feed (OpenData)"}
+    order = list(names.values())
+    long = wide.melt(id_vars="year", value_vars=list(names), var_name="source", value_name="murders").dropna()
+    long["source"] = long.source.map(names)
+    xg = alt.X("year:Q", axis=alt.Axis(format="d", title=None, tickMinStep=1), scale=alt.Scale(nice=False, zero=False))
+    near = alt.selection_point(fields=["year"], nearest=True, on="pointerover", empty=False, clear="pointerout")
+    lines = alt.Chart(long).mark_line(strokeWidth=2.5, point=alt.OverlayMarkDef(size=45, filled=True)).encode(
+        x=xg, y=alt.Y("murders:Q", title="Murders per year (victims)", scale=alt.Scale(domain=[0, 275])),
+        color=alt.Color("source:N", sort=order, title=None, scale=alt.Scale(domain=order, range=[BLUE, MUTED, ORANGE])),
+        strokeDash=alt.StrokeDash("source:N", sort=order, title=None,
+                                  scale=alt.Scale(domain=order, range=[[1, 0], [5, 4], [1, 0]])))
+    pick = alt.Chart(wide).mark_point(opacity=0).encode(x=xg).add_params(near)
+    rule = alt.Chart(wide).mark_rule(color=MUTED, strokeWidth=1).encode(
+        x=xg, tooltip=[alt.Tooltip("year:Q", format="d"), alt.Tooltip("fbi:Q", title="FBI / MAP"),
+                       alt.Tooltip("wapo_cases:Q", title="Washington Post"), alt.Tooltip("city_victims:Q", title="City feed"),
+                       alt.Tooltip("feed_share:Q", title="City / FBI", format=".0%")]).transform_filter(near)
+    chart_head("Murders per year, by source",
+               "Hover for the counts. Left off the lines: 2014 (the city feed starts in June), 2017 (the Post's file ends early) "
+               "and 2025 (the FBI count is still being reported).")
+    st.altair_chart(style(lines + pick + rule, 380), width="stretch")
+
+    st.markdown("##### The 2017 clearance spike shows up in one source only")
+    c2 = g[g.year.between(2015, 2024)]
+    tl = c2.melt(id_vars="year", value_vars=["fbi_clearance", "city_clearance"], var_name="series", value_name="rate")
+    tl["rate"] = tl.rate * 100
+    tl["series"] = tl.series.map({"fbi_clearance": "FBI clearance rate", "city_clearance": "Share cleared in city feed"})
+    td = ["FBI clearance rate", "Share cleared in city feed"]
+    chart2 = alt.Chart(tl).mark_line(strokeWidth=2.5, point=alt.OverlayMarkDef(size=45, filled=True)).encode(
+        x=alt.X("year:Q", axis=alt.Axis(format="d", title=None, tickMinStep=1), scale=alt.Scale(nice=False, zero=False)),
+        y=alt.Y("rate:Q", title="Percent cleared (0-100); the two definitions differ", scale=alt.Scale(domain=[0, 100])),
+        color=alt.Color("series:N", sort=td, title=None, scale=alt.Scale(domain=td, range=[BLUE, ORANGE])),
+        tooltip=[alt.Tooltip("year:Q", format="d"), "series:N", alt.Tooltip("rate:Q", title="%", format=".0f")])
+    st.altair_chart(style(chart2, 300), width="stretch")
+    st.caption("The FBI line leaps to about 80% in 2017 and then drops. The city's own case statuses barely move. That fits a "
+               "counting or reporting effect in the FBI series, but it is not proof: the FBI counts clearances in the year "
+               "they happen, even for older cases, while the city column is each year's cases as they stand today.")
+
+    st.info("**Same year, different clearance numbers.** The course's week 1 deck, citing a "
+            "[CBS News investigation](https://www.cbsnews.com/texas/news/crime-without-punishment-dallas-forth-worth-homicide-clearance-rate/), "
+            "says Dallas police reported a 78% murder clearance rate for 2020 while FBI records showed 39%. "
+            f"Today's MAP series gives **{s.set_index('year').clearance[2020]:.0%}** for 2020. We have not found out why; MAP "
+            "may have updated after Dallas corrected its records, but we have not verified that.")
+    st.markdown("##### What we could and could not test")
+    st.markdown("""
+- **Tested, ruled out:** one row per incident instead of per victim. Every city row is a victim.
+- **Consistent with, not tested:** cases first coded as another offense and reclassified later. Our counts for 2018-2024 are higher than the course handout's earlier fetch, so the feed is revised after publication.
+- **Could not test:** privacy filtering, and the feed being a research copy rather than the system of record.
+- **Not claimed:** that the FBI count is "right" and the feed "wrong", or the reverse. We do not scale the feed to close the gap.
+""")
+    st.caption("Full audit, the suspicious-year register and next steps: "
+               "[reports/reporting_gap.md](https://github.com/irv220004/Isabella-s-Team-/blob/main/reports/reporting_gap.md). "
+               "The feed is revised after publication; ours was fetched 2026-12-02.")
+    with st.expander("Year-by-year table / download"):
+        show = g[["year", "fbi_reported", "city_victims", "city_incidents", "missing_from_feed", "feed_share"]].rename(columns={
+            "fbi_reported": "FBI reported", "city_victims": "City feed victims", "city_incidents": "City incidents",
+            "missing_from_feed": "Missing from feed", "feed_share": "Feed share"}).copy()
+        show["Feed share"] = show["Feed share"].map(lambda x: f"{x:.0%}")
+        st.markdown('<div class="scroll-table" style="max-height:360px">' + show.to_html(index=False, border=0)
+                    + "</div>", unsafe_allow_html=True)
+        st.download_button("Download reporting_gap.csv", g.to_csv(index=False), "reporting_gap.csv", "text/csv")
 
 # ---------------------------------------------------------------------------
 # Tab - Compare: where Dallas stands among the biggest departments
@@ -447,7 +556,7 @@ if nav == "Compare" and st.session_state.get("compare_revealed"):        # the c
     base_bar = alt.Chart(peers).encode(
         y=alt.Y("city:N", sort=alt.EncodingSortField("clearance", order="descending"), title=None))
     bars = base_bar.mark_bar(cornerRadiusEnd=3, size=18).encode(
-        x=alt.X("clearance:Q", title="Share of murders cleared, 2015-2024", axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 0.85])),
+        x=alt.X("clearance:Q", title="Share of murders cleared (FBI definition), 2015-2024", axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 0.85])),
         color=alt.condition("datum.is_dallas", alt.value(BLUE), alt.value(PAL["neutral"])),
         tooltip=[alt.Tooltip("city:N", title="Department"), alt.Tooltip("clearance:Q", title="Cleared", format=".0%"),
                  alt.Tooltip("murders:Q", title="Murders reported", format=","), alt.Tooltip("cleared:Q", title="Murders cleared", format=",")])
@@ -468,7 +577,7 @@ if nav == "Map":
     legend = re.findall(r"(?:Open / no arrest|Closed by arrest|Closed without arrest) \((\d+)\)", map_html)   # counts printed in the map's own legend
     n_cases = f"{sum(int(x) for x in legend):,}" if len(legend) == 3 else "Dallas"
     components.html(map_html, height=620, scrolling=False)
-    st.caption(f"{n_cases} homicides, 2007-2017. Orange = open / no arrest. Source: Washington Post. "
+    st.caption(f"{n_cases} homicides, 2007-2017. Orange = open / no arrest. Closed by arrest counts arrests only, unlike the FBI definition. Source: Washington Post. "
                "Aggregate view only - no victim names appear anywhere in this app.")
 
 # ---------------------------------------------------------------------------
@@ -490,7 +599,7 @@ if nav == "What-If":
     cdom = ["Actual", f"Counterfactual ({base}%)"]
     wi = alt.Chart(long).mark_line(strokeWidth=2.5).encode(
         x=alt.X("year:Q", axis=alt.Axis(format="d", title=None, tickMinStep=5), scale=alt.Scale(nice=False, zero=False)),
-        y=alt.Y("rate_pct:Q", title="Clearance rate (%)", scale=alt.Scale(domain=[0, 100])),
+        y=alt.Y("rate_pct:Q", title="Clearance rate (%), FBI definition", scale=alt.Scale(domain=[0, 100])),
         color=alt.Color("series:N", title=None, scale=alt.Scale(domain=cdom, range=[BLUE, ORANGE])),
         strokeDash=alt.StrokeDash("series:N", title=None, scale=alt.Scale(domain=cdom, range=[[1, 0], [6, 4]])),
         tooltip=[alt.Tooltip("year:Q", format="d"), "series:N", alt.Tooltip("rate_pct:Q", title="%", format=".0f")])
@@ -523,7 +632,7 @@ if nav == "Factor":
 
     sc = alt.Chart(f).mark_point(filled=True, size=90, stroke=PAL["bg"], strokeWidth=1.2).encode(
         x=alt.X("x:Q", title="Unemployment rate, DFW area (%)", scale=alt.Scale(zero=False)),
-        y=alt.Y("rate_pct:Q", title="Clearance rate (%)", scale=alt.Scale(domain=[20, 100])),
+        y=alt.Y("rate_pct:Q", title="Clearance rate (%), FBI definition", scale=alt.Scale(domain=[0, 100])),
         color=alt.Color("year:Q", title="Year", scale=alt.Scale(range=PAL["ramp"]), legend=alt.Legend(format="d")),
         tooltip=[alt.Tooltip("year:Q", format="d"), alt.Tooltip("x:Q", title="Unemployment %", format=".1f"),
                  alt.Tooltip("rate_pct:Q", title="Clearance %", format=".0f")])
@@ -556,7 +665,7 @@ if nav == "Model":
     sc_df = pd.DataFrame({"model": list(MODEL_SCORES), "accuracy": list(MODEL_SCORES.values())})
     dots = alt.Chart(sc_df).mark_point(filled=True, size=220, color=BLUE).encode(
         y=alt.Y("model:N", sort="-x", title=None),
-        x=alt.X("accuracy:Q", title="Accuracy on held-out cases", scale=alt.Scale(domain=[0.40, 0.65]), axis=alt.Axis(values=[0.40, 0.45, 0.50, 0.55, 0.60, 0.65], format=".2f")),
+        x=alt.X("accuracy:Q", title="Accuracy on held-out cases", scale=alt.Scale(domain=[0, 1]), axis=alt.Axis(values=[0, 0.25, 0.5, 0.75, 1], format=".2f")),
         tooltip=["model:N", alt.Tooltip("accuracy:Q", format=".3f")])
     base_rule = alt.Chart(pd.DataFrame({"x": [BASELINE], "t": [f"Baseline: always guess the majority ({BASELINE:.3f})"]})
                           ).mark_rule(color=ORANGE, strokeDash=[5, 4], strokeWidth=2).encode(x="x:Q")
@@ -587,6 +696,16 @@ if nav == "Model":
     st.altair_chart(style(bars, 340), width="stretch")
     st.caption("`lon` and `lat` rank high. Treat that as a flag about the data: location can stand in for neighborhood, "
                "record-keeping year or how a division codes cases. These are hints about the data and say nothing about what causes murders to go unsolved.")
+    with st.expander("Do these scores hold up on newer data?"):
+        stab = pd.read_csv(STABILITY_CSV).set_index("model")
+        names_m = {"logistic": "Logistic regression", "tree": "Decision tree", "mlp": "Neural net (MLP)"}
+        cmp_df = pd.DataFrame({"Model": [names_m[k] for k in stab.index],
+                               "Scores in the notes": [f"{MODEL_SCORES.get(names_m[k], float('nan')):.3f}" for k in stab.index],
+                               "Re-run on the newest pull": [f"{v:.3f}" for v in stab.test]})
+        st.markdown('<div class="scroll-table">' + cmp_df.to_html(index=False, border=0) + "</div>", unsafe_allow_html=True)
+        st.caption(f"The notes use an earlier pull. Re-training the same models on the newest pull ({int(stab.rows.iloc[0]):,} incidents, "
+                   f"baseline {stab.baseline.iloc[0]:.3f}) moves every score by several points, and the order of the models changes. "
+                   "With a dataset this small, treat differences between the models as noise.")
     with st.expander("Read the full model notes (three careful sentences, limitations)"):
         st.markdown(hide_blanks(notes_md))
 
@@ -612,7 +731,7 @@ if nav == "Timing":
 
     v = v.assign(pct=v.rate * 100, lo=v.ci_lo * 100, hi=v.ci_hi * 100)
     yax = alt.Y("group:N", sort=list(v.group), title=None)
-    xax = alt.X("pct:Q", title="Cases solved (%)", scale=alt.Scale(domain=[25, 80]))
+    xax = alt.X("pct:Q", title="Cases solved (%), city status rule", scale=alt.Scale(domain=[0, 100]))
     tips = [alt.Tooltip("group:N", title=view), alt.Tooltip("pct:Q", title="Solved %", format=".0f"),
             alt.Tooltip("cases:Q", title="Cases"), alt.Tooltip("solved:Q", title="Solved"),
             alt.Tooltip("lo:Q", title="95% range from", format=".0f"), alt.Tooltip("hi:Q", title="95% range to", format=".0f")]
@@ -650,7 +769,7 @@ if nav == "Sources":
     SOURCES = pd.DataFrame([
         {"Source": "FBI Uniform Crime Report, via the Murder Accountability Project",
          "What we used": "Murders reported and cleared per year, Dallas PD (ORI TXDPD00)",
-         "Coverage": "1965-2025 (MAP update of 2026-08-18)", "Feeds": "Series, Compare, What-If, Factor",
+         "Coverage": "1965-2025 (MAP update of 2026-08-18)", "Feeds": "Series, Gap, Compare, What-If, Factor",
          "Local file": "reports/dallas_series.csv",
          "Link": "https://www.murderdata.org/p/data-docs.html"},
         {"Source": "Washington Post homicide database",
@@ -706,6 +825,8 @@ if nav == "Sources":
 - `src/casemap.py` builds the map from the Washington Post file.
 - `src/factor.py` pulls FRED and merges it with the series.
 - `src/fetch_city.py` pulls Dallas OpenData into `case.db`; `src/predict_casedb.py` trains the models.
+- `src/gap.py` builds `reports/reporting_gap.csv` and `reports/reporting_gap_wapo.csv` (the reporting-gap audit); `src/series.py` also writes `reports/suspicious_years.csv`.
+- `src/model_check.py` re-trains the Option B models on the newest pull and writes `reports/model_stability_casedb.csv`.
 - `src/timing.py` builds `reports/timing_casedb.csv` (solve rate by time of day, weekday and shift) from `case.db`.
 """)
     st.caption("The three crime sources cover different years and define a solved case differently, so we do not "
@@ -723,6 +844,13 @@ year, so one year's rate can exceed 100% or jump when old cases close.
 
 **Sources:** see the Sources tab.
 
+**Three definitions in use** (the axis label always says which):
+- **FBI "cleared"**: an arrest or an "exceptional" clearance, such as the suspect's death. Used on Series, Gap, Compare, What-If and Factor.
+- **Washington Post "closed by arrest"**: arrests only. Used on the Map.
+- **City status rule**: solved means any status other than Open or Suspended. Used on Model and Timing.
+
+They are not interchangeable.
+
 **Known limits**
 - 2025 is a partial year (dashed on the chart).
 - 2017-2018 is a suspicious spike and drop, flagged rather than smoothed away.
@@ -734,25 +862,8 @@ year, so one year's rate can exceed 100% or jump when old cases close.
 table or commit.
 """)
 
-    # --- The Reporting-Gap Audit (week 16 class deliverable; full writeup in reports/reporting_gap.md) ---
-    st.subheader("The reporting gap: FBI count vs the city's public feed")   # a smaller heading
-    gap = load_gap()                             # one row per year, 2014-2025
-    full = gap[gap.year >= 2015]                 # 2014 is a half year in the feed (it starts in June), so leave it out of the totals
-    share = full.city_victims.sum() / full.fbi_reported.sum()   # the headline: what fraction of FBI-counted murders the feed shows
-    g1, g2, g3 = st.columns(3)                   # three side-by-side boxes (wk14 slide 12 metric row)
-    g1.metric("Murders reported to the FBI, 2015-2025", f"{int(full.fbi_reported.sum()):,}")   # :, adds thousands commas
-    g2.metric("Murder victims in the city's public feed", f"{int(full.city_victims.sum()):,}") # same years
-    g3.metric("Share the public feed shows", f"{share:.0%}")   # .0% = a whole-number percent
-    st.bar_chart(gap, x="year", y=["fbi_reported", "city_victims"], stack=False,
-                 color=[BLUE, ORANGE], x_label="Year", y_label="Murders (victims)")   # stack=False puts the two bars side by side
-    st.dataframe(gap[["year", "fbi_reported", "city_victims", "missing_from_feed", "feed_share"]],
-                 hide_index=True,            # hide pandas' row numbers
-                 column_config={"feed_share": st.column_config.NumberColumn("feed share", format="percent")})   # show 0.52 as 52%
-    st.caption("Blue = FBI count (FBI UCR via MAP). Orange = rows in Dallas OpenData Police Incidents with a "
-               "murder-type offense; each row is one victim. 2014: the feed starts in June. 2025: the FBI year is "
-               "still being reported. The feed is revised after publication; ours was fetched 2026-12-02. "
-               "We do not scale the feed to close the gap. Full audit, tested explanations and the "
-               "suspicious-year register: reports/reporting_gap.md.")   # what the bars are, the caveats, and where the full writeup is
+    st.markdown("**The reporting gap** (FBI count against the city's public feed) has its own tab: **Gap**. "
+                "The full writeup is `reports/reporting_gap.md`.")
 
 st.markdown('<div class="site-foot">Data: FBI Uniform Crime Report via the Murder Accountability Project, Washington Post, '
             'FRED, Dallas OpenData. Aggregate analysis only; no victim names appear anywhere in this app. '

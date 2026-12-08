@@ -79,3 +79,32 @@ print(f"Feed victims per incident, all years: {gap.city_victims.sum() / gap.city
 print(f"Lowest-share year: {int(gap.loc[gap.feed_share.idxmin(), 'year'])} "
       f"({gap.feed_share.min():.0%}); highest (full years): "
       f"{int(full.loc[full.feed_share.idxmax(), 'year'])} ({full.feed_share.max():.0%})")   # idxmin/idxmax = the row label of the smallest/largest value
+
+# ---------------------------------------------------------------------------
+# 5. A third voice: the Washington Post's Dallas file vs the FBI count (2007-2017)
+# ---------------------------------------------------------------------------
+WAPO_CSV = Path("data/wapo_dallas.csv")          # week 9: the Post's Dallas cases, one row per homicide, 2007 to early 2017
+WAPO_GAP_CSV = Path("reports/reporting_gap_wapo.csv")   # what this part makes: FBI count and Post count side by side
+
+if WAPO_CSV.exists():                            # data/ is gitignored, so skip with a message instead of crashing on a fresh clone
+    wapo = pd.read_csv(WAPO_CSV, encoding="latin-1")                      # the Post's file is Latin-1, like get_data.py says
+    wapo["year"] = wapo["reported_date"].astype(str).str[:4].astype(int)  # 20070103 -> 2007
+    wapo_n = wapo.groupby("year").size().rename("wapo_cases")             # how many cases the Post lists per year
+    both = fbi[["year", "fbi_reported"]].merge(wapo_n, on="year", how="inner")   # years both sources cover (2007-2017)
+    both["wapo_vs_fbi"] = (both.wapo_cases / both.fbi_reported).round(3)   # 1.0 = the Post lists exactly the FBI count
+    both.to_csv(WAPO_GAP_CSV, index=False)
+    ok = both[both.year <= 2016]                  # 2017 is cut off in early 2017 in the Post's file, so leave it out of the total
+    print(f"\nsaved: {WAPO_GAP_CSV}")
+    print(f"2007-2016: Post {ok.wapo_cases.sum():,} | FBI {ok.fbi_reported.sum():,} | "
+          f"Post shows {ok.wapo_cases.sum() / ok.fbi_reported.sum():.0%} of the FBI count")
+else:
+    print(f"\n{WAPO_CSV} not found; skipping the Washington Post comparison (run `python -m src.get_data`).")
+
+# ---------------------------------------------------------------------------
+# 6. Quarantine count: city rows whose year is impossible. It changes with every fetch, so we print it instead of typing it.
+# ---------------------------------------------------------------------------
+con = sqlite3.connect(CASE_DB)
+bad = pd.read_sql("SELECT COUNT(*) AS n FROM incidents WHERE servyr IS NULL OR servyr NOT BETWEEN 2014 AND 2026", con).n[0]
+total_rows = pd.read_sql("SELECT COUNT(*) AS n FROM incidents", con).n[0]
+con.close()
+print(f"City rows with an impossible year (left out of every year-by-year number): {bad} of {total_rows}")
