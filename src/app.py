@@ -75,6 +75,11 @@ CSS = Template("""
   .chart-title { font-size: 1.12rem; font-weight: 800; letter-spacing: 0; margin: 1.3rem 0 0.1rem 0; color: $ink; }
   .chart-sub { font-size: 0.86rem; color: $muted; margin: 0 0 0.3rem 0; }
   [data-testid="stAlert"] { border-radius: 3px; background: $panel; border: 0; border-left: 4px solid $orange; }
+  /* the "Reading it" callout: Streamlit paints st.info light blue with blue text, which clashes with the paper/ink look.
+     Use the page's own panel color and ink text, keeping only the orange left rule as the accent (both modes). */
+  [data-testid="stAlert"], [data-testid="stAlertContainer"], [data-testid="stAlert"] > div { background: $panel !important; }
+  [data-testid="stAlert"] *, [data-testid="stAlertContainer"] * { color: $ink !important; }   /* words and icon in ink */
+  [data-testid="stAlert"] b, [data-testid="stAlert"] strong { font-weight: 800; }            /* bold words stay bold, same color */
   [data-testid="stExpander"] { border: 1px solid $rule; border-radius: 3px; background: transparent; }
   [data-testid="stDownloadButton"] button { border: 1px solid $ink; border-radius: 3px; background: transparent; color: $ink; font-weight: 600; }
   .scroll-table { overflow: auto; border: 1px solid $rule; border-radius: 3px; }
@@ -99,6 +104,16 @@ DARK_EXTRA = """
   [data-testid="stMetricDelta"] { background: $panel; }
   [data-testid="stExpander"] summary:hover { color: $blue; }
   [data-testid="stAlert"] p { color: $ink; }
+
+  /* contrast fix: Streamlit's base theme is light (.streamlit/config.toml), so the expander headers kept their light
+     backgrounds while our dark text rules made their words light too - light text on light boxes. Force dark panels.
+     (The st.info callout is fixed for both modes in the main CSS block above.) */
+  [data-testid="stExpander"] details, [data-testid="stExpander"] summary,
+  [data-testid="stExpander"] summary:hover, [data-testid="stExpander"] summary:focus,
+  [data-testid="stExpander"] summary:active, [data-testid="stExpander"] details[open] > summary { background: $panel !important; }   /* expander header bar, closed or open */
+  [data-testid="stExpander"] summary, [data-testid="stExpander"] summary * { color: $ink !important; }   /* its label text */
+  [data-testid="stExpander"] summary svg { fill: $ink !important; color: $ink !important; }              /* its little arrow icon */
+  [data-testid="stExpanderDetails"] { background: transparent !important; }          /* the content area under the header */
   .stApp iframe { filter: brightness(0.82) contrast(1.05); }
 """
 
