@@ -14,10 +14,11 @@ import altair as alt                             # declarative charts: hover, an
 import numpy as np                               # sign tests for the logistic-coefficient chart
 import pandas as pd                              # the DataFrame library - reads our CSVs
 import streamlit as st                           # turns this Python script into a webpage
+import folium                                    # QOL: the Map tab now draws its own map so it can follow the year slider
 import streamlit.components.v1 as components     # lets us embed week 10's folium map HTML
 
 SERIES_CSV = Path("reports/dallas_series.csv")                       # week 9: reported / cleared / clearance per year
-MAP_HTML = Path("reports/dallas_map.html")                           # week 10: the folium case map
+MAP_CASES = Path("reports/dallas_map_cases.csv")                      # QOL: name-free case table the Map tab filters by year (written by src/casemap.py)
 NATIONAL_CSV = Path("reports/national_series.csv")                   # context: the US rate, all agencies
 PEERS_CSV = Path("reports/peer_cities.csv")                          # context: the 15 departments with the most murders
 FACTOR_CSV = Path("reports/factor_merged.csv")                       # week 12: clearance + DFW unemployment, 1990-2025
@@ -655,12 +656,34 @@ if nav == "Compare" and st.session_state.get("compare_revealed"):        # the c
 # Tab 2 - Map: week 10's folium map, shown not rewritten
 # ---------------------------------------------------------------------------
 if nav == "Map":
-    map_html = MAP_HTML.read_text(encoding="utf-8")
-    legend = re.findall(r"(?:Open / no arrest|Closed by arrest|Closed without arrest) \((\d+)\)", map_html)   # counts printed in the map's own legend
-    n_cases = f"{sum(int(x) for x in legend):,}" if len(legend) == 3 else "Dallas"
-    components.html(map_html, height=620, scrolling=False)
-    st.caption(f"{n_cases} homicides, 2007-2017. Orange = open / no arrest. Closed by arrest counts arrests only, unlike the FBI definition. Source: Washington Post. "
-               "Aggregate view only - no victim names appear anywhere in this app.")
+    st.subheader("Where the murders happened")                          # QOL: a plain heading so the viewer knows what the map shows
+    cases = pd.read_csv(MAP_CASES)                                       # QOL: one row per case (year, lat, lon, outcome); no names or ids
+    y0, y1 = int(cases.year.min()), int(cases.year.max())                # first and last year in the file (2007 and 2017 today)
+    span = st.slider("Show cases from these years", y0, y1, (y0, y1), key="map_years")   # two-handled range slider, same style as the Series and What-If tabs
+    shown = cases[cases.year.between(*span)]                             # keep only the cases whose year is inside the chosen range (both ends included)
+    counts = shown.disposition.value_counts()                            # how many cases of each outcome are in the range, for the legend
+    n_open = int(counts.get("Open/No arrest", 0))                        # .get(..., 0) so an outcome with no cases shows 0 instead of failing
+    n_arrest = int(counts.get("Closed by arrest", 0))
+    n_without = int(counts.get("Closed without arrest", 0))
+    span_text = f"{span[0]}-{span[1]}" if span[0] != span[1] else f"{span[0]}"   # "2014-2016", or just "2014" if one year is picked
+    m = folium.Map(location=[32.78, -96.80], zoom_start=11)              # same starting view as week 10's map: centred on downtown Dallas, whole city visible
+    colors = {"Open/No arrest": "orange", "Closed by arrest": "green", "Closed without arrest": "gray"}   # same colours as before
+    for row in shown.itertuples():                                       # one small circle per case in the chosen years
+        folium.CircleMarker(location=[row.lat, row.lon], radius=3, color=colors[row.disposition],
+                            fill=True, fill_opacity=0.6, weight=1).add_to(m)   # same size and look as week 10's map
+    m.get_root().html.add_child(folium.Element(                          # the legend box, now with counts for the chosen years only
+        f"""<div style="position:fixed;bottom:30px;left:30px;background:white;padding:8px 12px;
+border:1px solid #999;font-family:sans-serif;font-size:13px;z-index:9999">
+<b>Dallas homicides {span_text}{" (2017 partial)" if span[1] == 2017 else ""}</b><br>
+<span style="color:orange">&#9679;</span> Open / no arrest ({n_open})<br>
+<span style="color:green">&#9679;</span> Closed by arrest ({n_arrest})<br>
+<span style="color:gray">&#9679;</span> Closed without arrest ({n_without})<br>
+Definition: Washington Post, arrest only<br>
+Source: Washington Post Unsolved Homicide Database
+</div>"""))
+    components.html(m.get_root().render(), height=620, scrolling=False)   # draw the map page inside the app, as before
+    st.caption(f"{len(shown):,} homicides, {span_text}. Orange = open / no arrest. Closed by arrest counts arrests only, unlike the FBI definition. Source: Washington Post. "
+               "Aggregate view only - no victim names appear anywhere in this app.")   # same caption, with the count following the slider
 
 # ---------------------------------------------------------------------------
 # Tab 3 - What-If: actual vs a chosen clearance rate
