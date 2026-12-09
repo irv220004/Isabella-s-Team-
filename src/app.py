@@ -296,6 +296,21 @@ def hide_blanks(md: str) -> str:
     return "".join(x for x in parts if "____" not in x)
 
 
+REPO_URL = "https://github.com/irv220004/Isabella-s-Team-/blob/main/"    # GitHub's page for a file on the main branch (add the file path to the end)
+
+
+def link_repo_files(md: str) -> str:
+    """QOL: turn code-styled file names like `src/gap.py` into links to that file on GitHub.
+    Only names that are real files in this repo are linked, so `.env`, `case.db`, `data/` and column names stay plain.
+    Names that are already inside a link are skipped, so it is safe to run over text that has some links already."""
+    def swap(m: re.Match) -> str:                      # decides what to do with one `code span`
+        path = m.group(1)                              # the text between the backticks, e.g. src/gap.py
+        if Path(path).is_file():                       # a real file in the repo (the app runs from the repo root)?
+            return f"[`{path}`]({REPO_URL}{path})"     # yes: same code look, but clickable
+        return m.group(0)                              # no: leave the span exactly as it was
+    return re.sub(r"(?<!\[)`([A-Za-z0-9_./-]+\.[A-Za-z0-9]+)`(?!\])", swap, md)   # find `name.ext` spans that are not already link text
+
+
 def ordinal(n: int) -> str:
     """1 -> '1st', 2 -> '2nd', 11 -> '11th', 22 -> '22nd'."""
     suffix = "th" if 11 <= n % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
@@ -472,7 +487,8 @@ if nav == "Series":
             st.markdown(f"**{r.year}** ({r.clearance:.0%}; {r.cleared} cleared of {r.reported} reported): {r.reason}")
         st.caption("Reasons are our reading of the numbers, not confirmed causes. Rates over 100% are possible under the FBI "
                    "definition because old cases cleared this year count; none of Dallas's 61 years exceeds 100%. "
-                   "The full register, including the reporting-gap years, is in reports/reporting_gap.md.")
+                   "The full register, including the reporting-gap years, is in "
+                   f"[reports/reporting_gap.md]({REPO_URL}reports/reporting_gap.md).")   # QOL: plain-text file name turned into a GitHub link
     with st.expander("View the data table / download"):
         tbl = s.assign(clearance=s.clearance.round(3), cleared=s.cleared.astype(int))
         st.markdown('<div class="scroll-table" style="max-height:340px">' + tbl.to_html(index=False, border=0) + "</div>",
@@ -699,7 +715,7 @@ if nav == "Factor":
             "case mix and police staffing all move together over time, the unemployment series covers the whole "
             f"metro area rather than the city, and {int(res.n)} points is a small sample.")
     with st.expander("Read the full writeup"):
-        st.markdown(hide_blanks(FACTOR_MD.read_text(encoding="utf-8")))
+        st.markdown(link_repo_files(hide_blanks(FACTOR_MD.read_text(encoding="utf-8"))))   # QOL: same helper (already-linked names are skipped), so new references link automatically
 
 # ---------------------------------------------------------------------------
 # Tab 5 - Model: what predicts an unsolved case, said carefully (week 13)
@@ -758,7 +774,7 @@ if nav == "Model":
                    f"baseline {stab.baseline.iloc[0]:.3f}) moves every score by several points, and the order of the models changes. "
                    "With a dataset this small, treat differences between the models as noise.")
     with st.expander("Read the full model notes (three careful sentences, limitations)"):
-        st.markdown(hide_blanks(notes_md))
+        st.markdown(link_repo_files(hide_blanks(notes_md)))     # QOL: file names in the notes (src/fetch_city.py...) become GitHub links
 
 # ---------------------------------------------------------------------------
 # Tab - Timing: are murders at some hours, days or shifts solved less often? (Dallas OpenData only)
@@ -871,7 +887,8 @@ if nav == "Who & Where":                         # everything indented below is 
         notes.append("CBD = downtown. For where individual cases happened, see the Map tab (Washington Post, 2007-2017).")
     st.caption(" ".join(notes))                  # the notes as one grey line
     st.caption("The Washington Post file has no usable demographics for Dallas (race, sex and age are 'Unknown' on all "
-               "1,567 rows), so this view uses the city feed only. Full writeup: reports/demographics_casedb.md.")   # why this source
+               "1,567 rows), so this view uses the city feed only. Full writeup: "
+               f"[reports/demographics_casedb.md]({REPO_URL}reports/demographics_casedb.md).")   # why this source; QOL: the file name is now a GitHub link
 
 # ---------------------------------------------------------------------------
 # Tab 6 - Sources: where every number comes from
@@ -927,11 +944,11 @@ if nav == "Sources":
     erows = ["| Name | Type | Called by | Docs | Endpoint |", "|---|---|---|---|---|"]
     for r in ENDPOINTS.itertuples(index=False):
         erows.append(f"| **{r[0]}** | {r[1]} | `{r[2]}` | [Docs]({r[3]}) | [Open]({r[4]}) |")
-    st.markdown("\n".join(erows))
+    st.markdown(link_repo_files("\n".join(erows)))              # QOL: the "Called by" file names become GitHub links
     st.caption("API keys and tokens live in a local `.env` file and are never committed to the repository.")
 
     st.markdown("##### Code that builds each file")
-    st.markdown("""
+    st.markdown(link_repo_files("""
 - `src/get_data.py` downloads the MAP and Washington Post files into `data/` (not stored in the repo).
 - `src/series.py` turns the MAP file into `reports/dallas_series.csv`.
 - `src/context.py` builds `reports/national_series.csv` and `reports/peer_cities.csv` from the same MAP file.
@@ -943,7 +960,7 @@ if nav == "Sources":
 - `src/timing.py` builds `reports/timing_casedb.csv` (solve rate by time of day, weekday and shift) from `case.db`.
 - `src/demographics.py` builds `reports/demographics_casedb.csv` (solve rate by victim race, sex and police division) from `case.db`.
 - `src/gap.py` builds `reports/reporting_gap.csv` (the FBI count vs the city feed, year by year).
-""")
+"""))                                          # QOL: the extra ")" closes link_repo_files(...), which turns each file name above into a GitHub link
     st.caption("The three crime sources cover different years and define a solved case differently, so we do not "
                "compare their solve rates head to head; the Reporting Gap tab compares only their murder counts. All data are aggregate; real victims are in the originals, so no names appear here.")
 
@@ -977,8 +994,8 @@ They are not interchangeable.
 table or commit.
 """)
 
-    st.markdown("**The reporting gap** (FBI count against the city's public feed) has its own tab: **Reporting Gap**. "
-                "The full writeup is `reports/reporting_gap.md`.")
+    st.markdown(link_repo_files("**The reporting gap** (FBI count against the city's public feed) has its own tab: **Reporting Gap**. "
+                                "The full writeup is `reports/reporting_gap.md`."))   # QOL: the file name becomes a GitHub link
 
 st.markdown('<div class="site-foot">Data: FBI Uniform Crime Report via the Murder Accountability Project, Washington Post, '
             'FRED, Dallas OpenData. Aggregate analysis only; no victim names appear anywhere in this app. '
