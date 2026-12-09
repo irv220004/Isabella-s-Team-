@@ -1,14 +1,14 @@
 # Factor writeup — Isabella's Team
 
-## Hypothesis (as locked at standup)
+## Hypothesis
 We hypothesize that Dallas-area unemployment is associated with Dallas homicide clearance, in the negative direction.
 
 ## Data
-Clearance: `reports/dallas_series.csv` (FBI UCR via MAP, Dallas PD `TXDPD00`), years 1965–2025.
+Clearance: [`reports/dallas_series.csv`](https://github.com/irv220004/Isabella-s-Team-/blob/main/reports/dallas_series.csv) (FBI UCR via MAP, Dallas PD `TXDPD00`), years 1965–2025.
 Factor: unemployment rate, Dallas–Fort Worth–Arlington MSA, annual, not seasonally adjusted, FRED series
 `LAUMT481910000000003A` (https://api.stlouisfed.org/fred/series/observations?series_id=LAUMT481910000000003A),
-downloaded 2026-11-18 by `src/factor.py`. One row per year, 36 rows after merge (1990–2025). The merged data is in
-`reports/factor_merged.csv`.
+downloaded 2026-11-18 by [`src/factor.py`](https://github.com/irv220004/Isabella-s-Team-/blob/main/src/factor.py). One row per year, 36 rows after merge (1990–2025). The merged data is in
+[`reports/factor_merged.csv`](https://github.com/irv220004/Isabella-s-Team-/blob/main/reports/factor_merged.csv).
 
 ## Result
 clearance ~ unemployment: coef = 0.0197, p = 0.0998, R² = 0.078 (n = 36)
@@ -19,7 +19,7 @@ clearance per +1 percentage point of unemployment. The sign is **positive**, the
 primary model the slope is not distinguishable from zero at the 5% level (p = 0.10). The lag-1 variant crosses
 p < 0.05 only barely (p = 0.048, 95% CI from 0.000 to 0.048) and explains about 11% of the variation in clearance;
 we do not treat that as confirmation, since it is one of only two models we ran and the sign contradicts our
-hypothesis. Full tables: `reports/factor_ols_summary.txt`.
+hypothesis. Full tables: [`reports/factor_ols_summary.txt`](https://github.com/irv220004/Isabella-s-Team-/blob/main/reports/factor_ols_summary.txt).
 
 ## Two named confounders
 1. **Homicide volume and case mix.** Clearance is cleared ÷ reported, so anything that changes how many murders are

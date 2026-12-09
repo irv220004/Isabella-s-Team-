@@ -206,6 +206,34 @@ def apply_theme(dark: bool) -> dict:
     return pal
 
 
+INFO_ICON_CSS = Template("""
+<style>
+  /* QOL: the little help icon next to a stat (p-value, R-squared...) becomes a thin "i" in a circle, in the site's quiet style.
+     Streamlit draws its own "?" as an inline <svg> inside a button; we hide that drawing and paint our own icon instead. */
+  [data-testid="stMetric"] [data-testid="stTooltipIcon"] button svg { display: none; }    /* hide Streamlit's "?" drawing */
+  [data-testid="stMetric"] [data-testid="stTooltipIcon"] button {                          /* the clickable/hoverable area */
+    position: relative; width: 1.15rem; height: 1.15rem; padding: 0;                       /* a small square the size of the icon */
+    border: 0; background: transparent; box-shadow: none; cursor: help; }                  /* no box; the pointer hints that hovering explains something */
+  [data-testid="stMetric"] [data-testid="stTooltipIcon"] button::after {                   /* draw the icon */
+    content: ""; position: absolute; inset: 0;                                             /* fill the button */
+    background: url("$quiet") center / contain no-repeat; }                                /* the "i" in the muted text color */
+  [data-testid="stMetric"] [data-testid="stTooltipIcon"] button:hover::after {             /* when the pointer is over it... */
+    background-image: url("$strong"); }                                                    /* ...darken it to the main text color */
+</style>
+""")
+
+
+def style_info_icons(pal: dict) -> None:
+    """Inject the CSS that restyles metric help icons; the icon color follows the current light/dark palette."""
+    def info_icon(color: str) -> str:                  # a 24x24 line drawing of an "i" in a circle, as a data: web address
+        c = color.replace("#", "%23")                  # a "#" would break the address, so write it as %23
+        return ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
+                f"stroke='{c}' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E"   # thin round-ended lines
+                "%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4M12 8h.01'/%3E%3C/svg%3E")    # the circle, the stem, the dot
+    st.markdown(INFO_ICON_CSS.substitute(quiet=info_icon(pal["muted"]), strong=info_icon(pal["ink"])),   # quiet = muted, strong = ink
+                unsafe_allow_html=True)                                                                  # inject the finished CSS
+
+
 try:                                                   # start in whatever the viewer's browser/OS prefers
     prefers_dark = st.context.theme.type == "dark"
 except Exception:
@@ -228,6 +256,7 @@ with head_r:
     st.button("Switch between light and dark mode", key="theme_btn", on_click=flip_theme)   # label stays for screen readers
 dark = st.session_state["dark_mode"]                   # the rest of the app reads `dark` exactly as before
 PAL = apply_theme(dark)
+style_info_icons(PAL)                                  # QOL: restyle the metric help icons for the current theme
 BLUE, ORANGE, INK, MUTED, GRID = PAL["blue"], PAL["orange"], PAL["ink"], PAL["muted"], PAL["rule"]
 st.markdown('<div class="masthead"><h1>The Dallas Clearance Project</h1>'
             '<p>A 60-year audit of how often Dallas police clear murders &nbsp;·&nbsp; ITSS/OPRE 3312 &nbsp;·&nbsp; '
@@ -780,8 +809,13 @@ if nav == "Factor":
              f"Here is what {int(res.n)} years of data say.")
     a, b, c, d4 = st.columns(4)
     a.metric("Slope (pts per 1 pt)", f"{res.coef * 100:+.1f}", help="Percentage points of clearance rate per 1 percentage point of unemployment.")
-    b.metric("p-value", f"{res.p:.3f}")
-    c.metric("R²", f"{res.r2:.2f}")
+    b.metric("p-value", f"{res.p:.3f}",                                  # QOL: `help=` adds a small info icon that explains the number on mouse hover
+             help="How likely a pattern this strong would be if unemployment and clearance were actually unrelated. "   # what the p-value measures, in plain words
+                  "Below 0.05 is the usual bar for calling a result statistically significant; "                         # the usual cut-off
+                  "higher means the pattern could easily be chance.")                                                    # what a high value means
+    c.metric("R²", f"{res.r2:.2f}",                                      # same idea for R²
+             help="The share of the year-to-year ups and downs in clearance that the unemployment line explains. "   # what R² measures
+                  "0 means none of it, 1 means all of it, so 0.08 means about 8%.")                                    # how to read the number (0.08 = the value shown today)
     d4.metric("Years (n)", f"{int(res.n)}")
 
     sc = alt.Chart(f).mark_point(filled=True, size=90, stroke=PAL["bg"], strokeWidth=1.2).encode(
