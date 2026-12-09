@@ -293,29 +293,10 @@ s = load_series()                                # s = the series table, used by
 full = s[s.year != PARTIAL_YEAR]                 # complete years only, for headline numbers
 
 # ---------------------------------------------------------------------------
-# Header: title, the finding in one sentence, four key numbers
+# Sidebar menu (moved up from below the header, unchanged except for its position)
+# QOL: the header's finding and stat boxes now appear only on the Series tab, so the app has to know which tab is
+# selected BEFORE it draws the header. The sidebar draws in the sidebar wherever this code sits, so nothing moves on screen.
 # ---------------------------------------------------------------------------
-
-_g = load_gap(); _g = _g[_g.year.between(2015, 2024)]          # years both counts are complete
-_feed_share = _g.city_victims.sum() / _g.fbi_reported.sum()      # the headline: how much of the FBI count the city feed shows
-chg = s.set_index("year").clearance.diff()                      # year-over-year change in the rate
-UP, DOWN = int(chg.idxmax()), int(chg.idxmin())                  # the biggest rise and the biggest drop (2017 and 2018 today)
-first, last = full.iloc[0], full.iloc[-1]
-peak, low = full.loc[full.clearance.idxmax()], full.loc[full.clearance.idxmin()]
-st.markdown(
-    f'<p class="finding">In {int(first.year)}, Dallas police cleared <b>{first.clearance:.0%}</b> of reported murders. '
-    f'By {int(last.year)} it was <b>{last.clearance:.0%}</b>. The decline is long and uneven, '
-    f'and one year, {UP}, looks like a data event. And Dallas\'s own public incident feed lists only '
-    f'<b>{_feed_share:.0%}</b> as many murders as the FBI series.</p>',
-    unsafe_allow_html=True)
-
-k1, k2, k3, k4 = st.columns(4)
-k1.metric(f"Peak ({int(peak.year)})", f"{peak.clearance:.0%}")
-k2.metric(f"Latest full year ({int(last.year)})", f"{last.clearance:.0%}",
-          f"{(last.clearance - full.clearance.mean()) * 100:+.0f} pts vs 60-yr average", delta_color="off")
-k3.metric(f"Lowest ({int(low.year)})", f"{low.clearance:.0%}")
-k4.metric(f"Murders reported ({int(last.year)})", f"{int(last.reported):,}")
-
 NAV = ["Series", "Gap", "Compare", "Map", "What-If", "Factor", "Model", "Timing", "Who & Where", "Sources", "Methods"]
 if "nav" not in st.session_state:                                      # very first visit: no section chosen yet
     st.session_state.nav = NAV[0]                                      # start on "Series" (the first name in the list)
@@ -329,6 +310,33 @@ for name in NAV:                                                       # one but
         st.session_state.nav = name                                    # remember it as the chosen section
         st.rerun()                                                     # redraw now so the highlight and the page both update at once
 nav = st.session_state.nav                                             # the rest of the app compares this value (if nav == "Series": ...)
+
+# ---------------------------------------------------------------------------
+# Header: title (every tab), then - on the Series tab only - the finding in one sentence and four key numbers
+# ---------------------------------------------------------------------------
+
+_g = load_gap(); _g = _g[_g.year.between(2015, 2024)]          # years both counts are complete
+_feed_share = _g.city_victims.sum() / _g.fbi_reported.sum()      # the headline: how much of the FBI count the city feed shows
+chg = s.set_index("year").clearance.diff()                      # year-over-year change in the rate
+UP, DOWN = int(chg.idxmax()), int(chg.idxmin())                  # the biggest rise and the biggest drop (2017 and 2018 today)
+first, last = full.iloc[0], full.iloc[-1]
+peak, low = full.loc[full.clearance.idxmax()], full.loc[full.clearance.idxmin()]
+if nav == "Series":                                                    # QOL: draw the finding and the stat boxes on the Series tab only
+    st.markdown(                                                       # (the lines below are unchanged apart from being indented under this "if")
+        f'<p class="finding">In {int(first.year)}, Dallas police cleared <b>{first.clearance:.0%}</b> of reported murders. '
+        f'By {int(last.year)} it was <b>{last.clearance:.0%}</b>. The decline is long and uneven, '
+        f'and one year, {UP}, looks like a data event. And Dallas\'s own public incident feed lists only '
+        f'<b>{_feed_share:.0%}</b> as many murders as the FBI series.</p>',
+        unsafe_allow_html=True)
+
+    k1, k2, k3, k4 = st.columns(4)                                     # four side-by-side stat boxes
+    k1.metric(f"Peak ({int(peak.year)})", f"{peak.clearance:.0%}")     # the best year
+    k2.metric(f"Latest full year ({int(last.year)})", f"{last.clearance:.0%}",   # the most recent complete year...
+              f"{(last.clearance - full.clearance.mean()) * 100:+.0f} pts vs 60-yr average", delta_color="off")   # ...and how it compares with the long-run average
+    k3.metric(f"Lowest ({int(low.year)})", f"{low.clearance:.0%}")     # the worst year
+    k4.metric(f"Murders reported ({int(last.year)})", f"{int(last.reported):,}")   # how many murders were reported that year
+
+# (the sidebar menu code used to be here; it moved up above the header so `nav` is known before the header is drawn)
 
 # ---------------------------------------------------------------------------
 # Tab 1 - Series: annotated, hoverable trend with three views
