@@ -335,7 +335,6 @@ nav = st.session_state.nav                                             # the res
 # ---------------------------------------------------------------------------
 if nav == "Series":
     lo, hi = int(s.year.min()), int(s.year.max())
-    years = st.sidebar.slider("Years", lo, hi, (lo, hi))                 # two-handled range slider, in the sidebar under the menu
     mode = st.pills("View", ["Clearance rate", "5-year average", "Murders reported vs cleared"],   # a row of buttons instead of radio dots
                     default="Clearance rate", required=True)   # start on the first; required=True means one is always chosen
     show_nat = False
@@ -343,6 +342,11 @@ if nav == "Series":
         picked = st.pills("U.S. comparison", ["Compare with the average U.S. police department"],   # a single on/off button (replaces the switch)
                           selection_mode="multi", label_visibility="collapsed")   # "multi" lets a second click turn it off; no label above it
         show_nat = bool(picked)                                          # picked is a list: empty = off, one item = on
+
+    # QOL: the year-range slider moved here from the sidebar. It now sits with the other Series controls, just above the
+    # chart it filters, and it is created for all three views (Clearance rate, 5-year average, Murders reported vs cleared)
+    # because it runs before the chart code below, which reads `years` to crop the data.
+    years = st.slider("Years", lo, hi, (lo, hi))                         # same two-handled range slider, now in the main page instead of st.sidebar
 
     d = s.copy()
     d["rate_pct"] = d.clearance * 100
