@@ -14,10 +14,11 @@ import altair as alt                             # declarative charts: hover, an
 import numpy as np                               # sign tests for the logistic-coefficient chart
 import pandas as pd                              # the DataFrame library - reads our CSVs
 import streamlit as st                           # turns this Python script into a webpage
+import folium                                    # QOL: the Map tab now draws its own map so it can follow the year slider
 import streamlit.components.v1 as components     # lets us embed week 10's folium map HTML
 
 SERIES_CSV = Path("reports/dallas_series.csv")                       # week 9: reported / cleared / clearance per year
-MAP_HTML = Path("reports/dallas_map.html")                           # week 10: the folium case map
+MAP_CASES = Path("reports/dallas_map_cases.csv")                      # QOL: name-free case table the Map tab filters by year (written by src/casemap.py)
 NATIONAL_CSV = Path("reports/national_series.csv")                   # context: the US rate, all agencies
 PEERS_CSV = Path("reports/peer_cities.csv")                          # context: the 15 departments with the most murders
 FACTOR_CSV = Path("reports/factor_merged.csv")                       # week 12: clearance + DFW unemployment, 1990-2025
@@ -74,6 +75,21 @@ CSS = Template("""
     content: ""; display: block; width: 1.3rem; height: 1.3rem;   /* an empty box the size of the icon */
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);   /* pin its center to the button's center, whatever else is inside */
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='$ink_url' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='M9 3v18'/%3E%3C/svg%3E") center / contain no-repeat; }   /* a rounded square with a divider line = "side panel"; stroke color is the page ink color for this mode */
+
+  /* ---- light/dark button: a thin line icon you click to switch themes ----
+     It is a normal Streamlit button whose words are hidden (they stay in the page for screen readers);
+     the icon below is drawn on top. Styled like the sidebar's panel button so the two feel related. */
+  .st-key-theme_btn { align-self: flex-end; margin-left: auto; }   /* the wrapper only fits the button, so move the wrapper itself to the right edge of its column (in line with the page's right margin) */
+  .st-key-theme_btn button {                                    /* the theme button, found by the key we gave it */
+    position: relative; width: 2.4rem; min-height: 2.4rem; padding: 0;   /* a comfortable square tap target */
+    border: 0; border-radius: 6px; background: transparent; box-shadow: none;   /* no outline or box until hover */
+    font-size: 0; color: transparent; }                         /* hide the button's words (font-size 0) */
+  .st-key-theme_btn button:hover { background: $rule; }         /* faint fill on hover so it still feels clickable */
+  .st-key-theme_btn button p { display: none; }                 /* belt and braces: hide the label paragraph too */
+  .st-key-theme_btn button::after {                             /* draw the icon */
+    content: ""; display: block; width: 1.3rem; height: 1.3rem;   /* an empty box the size of the icon */
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);   /* pin its center to the button's center */
+    background: url("$theme_icon") center / contain no-repeat; }    /* $theme_icon = the sun or moon drawing (filled in by apply_theme) */
 
   /* ---- sidebar menu: plain buttons instead of radio bullets ---- */
   .nav-label { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
@@ -163,6 +179,14 @@ DARK_EXTRA = """
   [data-testid="stExpander"] summary svg { fill: $ink !important; color: $ink !important; }              /* its little arrow icon */
   [data-testid="stExpanderDetails"] { background: transparent !important; }          /* the content area under the header */
   .stApp iframe { filter: brightness(0.82) contrast(1.05); }
+
+  /* contrast fix: the "Guess again" button (Compare tab). Same cause as the expanders above: Streamlit's base theme is
+     light, so the button kept its light fill while our dark-mode text rules made its words light - unreadable.
+     Give it the dark panel fill, light text and a thin outline. Dark mode only; light mode already looked right. */
+  .st-key-guess_again button { background: $panel !important; border: 1px solid $rule !important; }   /* dark fill + soft outline */
+  .st-key-guess_again button, .st-key-guess_again button p { color: $ink !important; }                 /* light text on the dark fill */
+  .st-key-guess_again button:hover { border-color: $blue !important; }                                 /* blue outline on hover, like other clickable things here */
+  .st-key-guess_again button:hover p { color: $blue !important; }                                      /* ...and blue words, so hover is visible */
 """
 
 
@@ -171,7 +195,14 @@ def apply_theme(dark: bool) -> dict:
     pal = PALETTES["dark" if dark else "light"]
     extra = Template(DARK_EXTRA).substitute(pal) if dark else ""
     ink_url = pal["ink"].replace("#", "%23")             # a "#" would break the icon's data: web address, so write it as %23
-    st.markdown(CSS.substitute(pal, dark_extra=extra, ink_url=ink_url), unsafe_allow_html=True)   # fill every $name in the CSS and inject it
+    svg_open = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "   # start of a 24x24 line drawing...
+                f"stroke='{ink_url}' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E")      # ...drawn in this mode's text color
+    moon = "%3Cpath d='M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z'/%3E"                                                  # a crescent
+    sun = ("%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41"   # a circle plus eight rays
+           "M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41'/%3E")
+    theme_icon = svg_open + (sun if dark else moon) + "%3C/svg%3E"       # the button shows the theme a click switches TO: sun while dark, moon while light
+    st.markdown(CSS.substitute(pal, dark_extra=extra, ink_url=ink_url, theme_icon=theme_icon),   # fill every $name in the CSS (now incl. the icon)...
+                unsafe_allow_html=True)                                                          # ...and inject it
     return pal
 
 
@@ -208,9 +239,22 @@ try:                                                   # start in whatever the v
 except Exception:
     prefers_dark = False
 
+if "dark_mode" not in st.session_state:               # first visit of this browser session only:
+    st.session_state["dark_mode"] = prefers_dark       # start from the browser/OS preference, then remember the choice
+
+
+def flip_theme():
+    """Runs when the theme button is clicked: swap light <-> dark in the remembered state."""
+    st.session_state["dark_mode"] = not st.session_state["dark_mode"]     # True becomes False and vice versa
+
+
 _pad, head_r = st.columns([6, 1.2])
 with head_r:
-    dark = st.toggle("Dark mode", value=prefers_dark, key="dark_mode")
+    # QOL (variation 2): instead of a switch, a plain button. Clicking the icon flips the theme. The button's words are
+    # hidden by CSS in apply_theme and replaced by a line icon showing the theme a click switches TO.
+    # on_click runs flip_theme BEFORE the page reruns, so the new theme is already in place when the page redraws.
+    st.button("Switch between light and dark mode", key="theme_btn", on_click=flip_theme)   # label stays for screen readers
+dark = st.session_state["dark_mode"]                   # the rest of the app reads `dark` exactly as before
 PAL = apply_theme(dark)
 style_info_icons(PAL)                                  # QOL: restyle the metric help icons for the current theme
 BLUE, ORANGE, INK, MUTED, GRID = PAL["blue"], PAL["orange"], PAL["ink"], PAL["muted"], PAL["rule"]
@@ -333,6 +377,21 @@ def chart_head(title: str, sub: str = "") -> None:
                 unsafe_allow_html=True)
 
 
+def title_case(text: str) -> str:
+    """Title Case for button labels: capitalise each word except small ones ('of', 'vs'...) that are not first.
+    Used only to DISPLAY pill labels (format_func); the real values the code compares against are never changed."""
+    small = {"of", "vs", "the", "and", "a", "in"}      # small words that stay lowercase mid-label
+    out = []                                           # the finished words
+    for i, word in enumerate(text.split(" ")):         # go word by word, remembering the position
+        core = word.lstrip("(")                        # ignore an opening bracket, so "(lag" is treated as "lag"
+        lead = word[:len(word) - len(core)]            # ...but remember the bracket so we can put it back
+        if i > 0 and core.lower() in small:            # a small word that is not the first word:
+            out.append(word)                           # keep it as it is
+        else:                                          # any other word:
+            out.append(lead + core[:1].upper() + core[1:])   # capitalise its first letter, leave the rest alone
+    return " ".join(out)                               # glue the words back together
+
+
 s = load_series()                                # s = the series table, used by several tabs
 full = s[s.year != PARTIAL_YEAR]                 # complete years only, for headline numbers
 
@@ -389,14 +448,23 @@ if nav == "Series":                                                    # QOL: dr
 # ---------------------------------------------------------------------------
 if nav == "Series":
     lo, hi = int(s.year.min()), int(s.year.max())
-    years = st.sidebar.slider("Years", lo, hi, (lo, hi))                 # two-handled range slider, in the sidebar under the menu
-    mode = st.pills("View", ["Clearance rate", "5-year average", "Murders reported vs cleared"],   # a row of buttons instead of radio dots
+    # QOL: the three view buttons now display in Title Case. Only the DISPLAYED words change (via format_func below);
+    # the values the rest of the code compares against (mode == "Clearance rate", the heads dict, etc.) stay exactly as they were.
+    pill_names = {"Clearance rate": "Clearance Rate", "5-year average": "5-Year Average",   # internal value -> what the button shows
+                  "Murders reported vs cleared": "Murders Reported vs Cleared"}            # "vs" stays lowercase, as in normal title case
+    mode = st.pills("View", list(pill_names),                            # the options are still the original (sentence-case) values
+                    format_func=pill_names.get,                          # ...but each button is labelled with its Title Case version
                     default="Clearance rate", required=True)   # start on the first; required=True means one is always chosen
     show_nat = False
     if mode == "Clearance rate":
         picked = st.pills("U.S. comparison", ["Compare with the average U.S. police department"],   # a single on/off button (replaces the switch)
                           selection_mode="multi", label_visibility="collapsed")   # "multi" lets a second click turn it off; no label above it
         show_nat = bool(picked)                                          # picked is a list: empty = off, one item = on
+
+    # QOL: the year-range slider moved here from the sidebar. It now sits with the other Series controls, just above the
+    # chart it filters, and it is created for all three views (Clearance rate, 5-year average, Murders reported vs cleared)
+    # because it runs before the chart code below, which reads `years` to crop the data.
+    years = st.slider("Years", lo, hi, (lo, hi))                         # same two-handled range slider, now in the main page instead of st.sidebar
 
     d = s.copy()
     d["rate_pct"] = d.clearance * 100
@@ -417,11 +485,19 @@ if nav == "Series":
             x=xax, y=alt.Y("murders:Q", title="Murders per year"), color=color)
         dots = lines.mark_point(filled=True, size=70).encode(
             opacity=alt.condition(nearest, alt.value(1), alt.value(0)))
-        pick = alt.Chart(view).mark_point(opacity=0).encode(x=xax).add_params(nearest)
-        rule = alt.Chart(view).mark_rule(color=MUTED, strokeWidth=1).encode(
-            x=xax, tooltip=[alt.Tooltip("year:Q", format="d"), alt.Tooltip("reported:Q", title="Reported"),
-                            alt.Tooltip("cleared:Q", title="Cleared"),
-                            alt.Tooltip("rate_pct:Q", title="Clearance %", format=".0f")]).transform_filter(nearest)
+        # QOL fix: Streamlit auto-builds a tooltip from any layer that has none (that is why only the year, then
+        # "year + one number", appeared). So we give the invisible picker layer the real tooltip ourselves, and
+        # switch the tooltip off on the line and dot layers so nothing else competes with it.
+        tips = [alt.Tooltip("year:Q", format="d"), alt.Tooltip("reported:Q", title="Reported"),   # year, then the reported count
+                alt.Tooltip("cleared:Q", title="Cleared"),                                           # ...and the cleared count, as its own number
+                alt.Tooltip("rate_pct:Q", title="Clearance %", format=".0f")]                        # ...and the clearance rate
+        lines = lines.encode(tooltip=alt.value(None))                    # no automatic tooltip on the lines
+        dots = dots.encode(tooltip=alt.value(None))                      # no automatic tooltip on the highlight dots
+        pick = alt.Chart(view).mark_point(opacity=0).encode(             # invisible layer that tracks the pointer
+            x=xax, y=alt.Y("reported:Q", title="Murders per year"),      # y keeps the "nearest" pick working; same title so the axis label doesn't merge
+            tooltip=tips).add_params(nearest)                            # the explicit tooltip lives here now
+        rule = alt.Chart(view).mark_rule(color=MUTED, strokeWidth=1).encode(   # the vertical hover line
+            x=xax, tooltip=tips).transform_filter(nearest)               # same tooltip, so it reads the same wherever the pointer lands
         chart = lines + dots + pick + rule
     else:
         ycol = "rate_pct" if mode == "Clearance rate" else "rate_5yr"
@@ -609,7 +685,7 @@ if nav == "Compare":
                  f"Dallas cleared **{dallas_rate:.0%}** of its murders, which puts it **{ordinal(rank)} of {len(peers)}**. "
                  f"{best.city} cleared {best.clearance:.0%}. {worst.city} cleared {worst.clearance:.0%}.")
         st.markdown(f"**Your guess: {ordinal(guess)}.** {verdict}")
-        if st.button("Guess again"):
+        if st.button("Guess again", key="guess_again"):                  # key lets the dark-mode CSS style just this button (st-key-guess_again)
             st.session_state.compare_revealed = False
             st.rerun()
 if nav == "Compare" and st.session_state.get("compare_revealed"):        # the chart only appears after the reveal
@@ -635,41 +711,101 @@ if nav == "Compare" and st.session_state.get("compare_revealed"):        # the c
 # Tab 2 - Map: week 10's folium map, shown not rewritten
 # ---------------------------------------------------------------------------
 if nav == "Map":
-    map_html = MAP_HTML.read_text(encoding="utf-8")
-    legend = re.findall(r"(?:Open / no arrest|Closed by arrest|Closed without arrest) \((\d+)\)", map_html)   # counts printed in the map's own legend
-    n_cases = f"{sum(int(x) for x in legend):,}" if len(legend) == 3 else "Dallas"
-    components.html(map_html, height=620, scrolling=False)
-    st.caption(f"{n_cases} homicides, 2007-2017. Orange = open / no arrest. Closed by arrest counts arrests only, unlike the FBI definition. Source: Washington Post. "
-               "Aggregate view only - no victim names appear anywhere in this app.")
+    st.subheader("Where the murders happened")                          # QOL: a plain heading so the viewer knows what the map shows
+    cases = pd.read_csv(MAP_CASES)                                       # QOL: one row per case (year, lat, lon, outcome); no names or ids
+    y0, y1 = int(cases.year.min()), int(cases.year.max())                # first and last year in the file (2007 and 2017 today)
+    span = st.slider("Show cases from these years", y0, y1, (y0, y1), key="map_years")   # two-handled range slider, same style as the Series and What-If tabs
+    shown = cases[cases.year.between(*span)]                             # keep only the cases whose year is inside the chosen range (both ends included)
+    counts = shown.disposition.value_counts()                            # how many cases of each outcome are in the range, for the legend
+    n_open = int(counts.get("Open/No arrest", 0))                        # .get(..., 0) so an outcome with no cases shows 0 instead of failing
+    n_arrest = int(counts.get("Closed by arrest", 0))
+    n_without = int(counts.get("Closed without arrest", 0))
+    span_text = f"{span[0]}-{span[1]}" if span[0] != span[1] else f"{span[0]}"   # "2014-2016", or just "2014" if one year is picked
+    m = folium.Map(location=[32.78, -96.80], zoom_start=11)              # same starting view as week 10's map: centred on downtown Dallas, whole city visible
+    colors = {"Open/No arrest": "orange", "Closed by arrest": "green", "Closed without arrest": "gray"}   # same colours as before
+    for row in shown.itertuples():                                       # one small circle per case in the chosen years
+        folium.CircleMarker(location=[row.lat, row.lon], radius=3, color=colors[row.disposition],
+                            fill=True, fill_opacity=0.6, weight=1).add_to(m)   # same size and look as week 10's map
+    m.get_root().html.add_child(folium.Element(                          # the legend box, now with counts for the chosen years only
+        f"""<div style="position:fixed;bottom:30px;left:30px;background:white;padding:8px 12px;
+border:1px solid #999;font-family:sans-serif;font-size:13px;z-index:9999">
+<b>Dallas homicides {span_text}{" (2017 partial)" if span[1] == 2017 else ""}</b><br>
+<span style="color:orange">&#9679;</span> Open / no arrest ({n_open})<br>
+<span style="color:green">&#9679;</span> Closed by arrest ({n_arrest})<br>
+<span style="color:gray">&#9679;</span> Closed without arrest ({n_without})<br>
+Definition: Washington Post, arrest only<br>
+Source: Washington Post Unsolved Homicide Database
+</div>"""))
+    components.html(m.get_root().render(), height=620, scrolling=False)   # draw the map page inside the app, as before
+    st.caption(f"{len(shown):,} homicides, {span_text}. Orange = open / no arrest. Closed by arrest counts arrests only, unlike the FBI definition. Source: Washington Post. "
+               "Aggregate view only - no victim names appear anywhere in this app.")   # same caption, with the count following the slider
 
 # ---------------------------------------------------------------------------
 # Tab 3 - What-If: actual vs a chosen clearance rate
 # ---------------------------------------------------------------------------
 if nav == "What-If":
     st.subheader("What if Dallas had held a different clearance rate?")
-    base = st.slider("Counterfactual clearance rate (%)", 30, 90, 62)
+    lo, hi = int(s.year.min()), int(s.year.max())                        # first and last year in the data (1965 and 2025 today)
+    base = st.slider("Counterfactual clearance rate (%)", 0, 100, 62)       # QOL: widened from 30-90 to 0-100 now that both directions are shown; 62 stays the default
+    # QOL: a second slider picks WHICH years the counterfactual rate applies to (default = every year, as before).
+    span = st.slider("Apply it to these years", lo, hi, (lo, hi),        # two-handled range slider, same style as the Series tab's
+                     key="whatif_years")                                 # the key gives the slider a CSS hook (st-key-whatif_years) so the spacing rule below touches only this one
+    st.markdown("<style>.st-key-whatif_years [data-testid='stWidgetLabel'] { padding-bottom: 0.7rem; }</style>",   # QOL: a little space between the label and the year numbers under it,
+                unsafe_allow_html=True)                                  # which were sitting right against the label
     cf = s.copy()
     cf["rate_pct"] = cf.clearance * 100
-    extra = (cf.reported * base / 100 - cf.cleared).clip(lower=0)       # extra cases per year; 0 when the year already beat it
-    m1, m2 = st.columns(2)
-    m1.metric("Additional murders that would have been cleared, 1965-2025", f"{int(extra.sum()):,}")
-    below = int((cf.rate_pct < base).sum())
-    m2.metric(f"Years below {base}%", f"{below} of {len(cf)}")
+    inside = cf.year.between(*span)                                      # True for the years in the chosen range (both ends included)
+    extra = ((cf.reported * base / 100 - cf.cleared).clip(lower=0)       # extra cases per year; 0 when the year already beat the rate...
+             .where(inside, 0))                                          # ...and 0 for every year outside the chosen range
+    span_text = f"{span[0]}-{span[1]}" if span[0] != span[1] else f"{span[0]}"   # "1990-2000", or just "1990" if one year is picked
+    m1, m2 = st.columns([2, 1])                                          # QOL: give the first box more room so its longer label is not cut off
+    m1.metric(f"Additional murders that would have been cleared, {span_text}", f"{int(extra.sum()):,}",   # label now follows the chosen years
+              help="Years where Dallas cleared fewer murders than the chosen rate would imply: "           # QOL: say in plain words what the number adds up
+                   "the shortfalls, added up. Years where Dallas did better count as zero here.")
+    below = int(((cf.rate_pct < base) & inside).sum())                   # chosen years whose actual rate was under the counterfactual
+    m2.metric(f"Years below {base}%", f"{below} of {int(inside.sum())}")   # "of N" = how many years are in the chosen range (11 for 1990-2000)
+    # QOL: the other direction. Until now years where Dallas BEAT the chosen rate were thrown away (counted as 0), which showed
+    # only one side. Both numbers use Dallas's actual cleared counts; each is a sum over a different set of years.
+    fewer = ((cf.cleared - cf.reported * base / 100).clip(lower=0)       # per year: how far the actual cleared count is ABOVE what the chosen rate gives; 0 if it is not above...
+             .where(inside, 0))                                          # ...and 0 outside the chosen years
+    n1, n2 = st.columns([2, 1])                                          # a second row with the same column widths, so the boxes line up
+    n1.metric(f"Murders that would not have been cleared, {span_text}", f"{int(fewer.sum()):,}",   # the "ahead" total
+              help="Years where Dallas cleared more murders than the chosen rate would imply: "      # plain-words explanation
+                   "how far ahead it was, added up. Under the lower rate, these would have gone uncleared.")
+    above = int(((cf.rate_pct > base) & inside).sum())                   # chosen years whose actual rate was over the counterfactual
+    n2.metric(f"Years above {base}%", f"{above} of {int(inside.sum())}")   # same "of N" as the box above; years exactly at the rate are in neither count
+    # QOL: one signed number that nets the two boxes above: extra clears minus the clears that would be lost.
+    net = int(extra.sum()) - int(fewer.sum())                            # positive = the chosen rate would have cleared MORE murders overall, negative = FEWER
+    t1, t2 = st.columns([2, 1])                                          # same column widths again so all three rows line up
+    t1.metric(f"Net change in murders cleared, {span_text}", f"{net:+,}",   # "+274" or "-1,331": the + / - sign is the point of this box
+              help="Additional murders cleared minus murders that would not have been cleared. "   # plain-words explanation
+                   "Positive means the chosen rate would have cleared more overall; negative means fewer.")
+    t2.metric("Murders reported", f"{int(cf.reported.where(inside, 0).sum()):,}")   # context for the net figure: total murders in the chosen years
 
-    long = pd.concat([cf[["year", "rate_pct"]].assign(series="Actual"),
-                      cf[["year"]].assign(rate_pct=base, series=f"Counterfactual ({base}%)")])
+    cfp = cf[inside]                                                     # only the chosen years carry the counterfactual line
+    long = pd.concat([cf[["year", "rate_pct"]].assign(series="Actual"),  # the Actual line always covers every year, for context
+                      cfp[["year"]].assign(rate_pct=base, series=f"Counterfactual ({base}%)")])   # the dashed line covers just the chosen years
     cdom = ["Actual", f"Counterfactual ({base}%)"]
+    xax = alt.X("year:Q", axis=alt.Axis(format="d", title=None, tickMinStep=5), scale=alt.Scale(nice=False, zero=False))   # one x axis shared by every layer
     wi = alt.Chart(long).mark_line(strokeWidth=2.5).encode(
-        x=alt.X("year:Q", axis=alt.Axis(format="d", title=None, tickMinStep=5), scale=alt.Scale(nice=False, zero=False)),
+        x=xax,
         y=alt.Y("rate_pct:Q", title="Clearance rate (%), FBI definition", scale=alt.Scale(domain=[0, 100])),
         color=alt.Color("series:N", title=None, scale=alt.Scale(domain=cdom, range=[BLUE, ORANGE])),
         strokeDash=alt.StrokeDash("series:N", title=None, scale=alt.Scale(domain=cdom, range=[[1, 0], [6, 4]])),
         tooltip=[alt.Tooltip("year:Q", format="d"), "series:N", alt.Tooltip("rate_pct:Q", title="%", format=".0f")])
-    chart_head("Actual clearance rate against the rate you chose", "Dashed orange line = the counterfactual.")
-    st.altair_chart(style(wi, 320), width="stretch")
+    band = alt.Chart(pd.DataFrame({"a": [span[0] - 0.5], "b": [span[1] + 0.5]})).mark_rect(   # a light strip behind the chosen years
+        color=ORANGE, opacity=PAL["band"]).encode(x="a:Q", x2="b:Q")     # half a year either side so the first and last year sit inside it
+    layers = [band, wi]                                                  # the strip goes first so the lines draw on top of it
+    if span[0] == span[1]:                                               # a single year makes a one-point "line", which draws nothing...
+        layers.append(alt.Chart(cfp.assign(rate_pct=base)).mark_point(   # ...so add a visible dot for it
+            color=ORANGE, filled=True, size=80).encode(x=xax, y="rate_pct:Q"))
+    chart_head("Actual clearance rate against the rate you chose",
+               "Dashed orange line = the counterfactual, applied only to the shaded years.")   # says where the dashed line applies
+    st.altair_chart(style(alt.layer(*layers), 320), width="stretch")
     st.caption("A model, not a promise. It assumes the clearance rate is a dial and nothing else changes. "
                "It describes what outcomes would have been if rates had matched - not that anyone "
-               "tried less hard.")
+               "tried less hard. Both directions are shown: years where Dallas fell short of the chosen rate add to "   # QOL: explain the two pairs of numbers
+               "the first number, and years where it did better add to the second.")                                    # (same careful tone as the sentences above)
 
 # ---------------------------------------------------------------------------
 # Tab 4 - Factor: does unemployment move with clearance? (week 12)
@@ -678,6 +814,7 @@ if nav == "Factor":
     st.subheader("Does unemployment move with clearance?")
     res_all = load_factor_results()
     lag = st.pills("Unemployment measured", ["Same year", "Prior year (lag 1)"],   # buttons instead of radio dots
+                   format_func=title_case,                   # QOL: buttons DISPLAY in Title Case; `lag` itself keeps the original text
                    default="Same year", required=True)       # starts on "Same year" and can't be left empty
     res = res_all.loc["same_year" if lag == "Same year" else "lag1"]       # numbers computed by src/factor.py, not here
     f = load_factor().copy()
@@ -718,10 +855,10 @@ if nav == "Factor":
         st.markdown(link_repo_files(hide_blanks(FACTOR_MD.read_text(encoding="utf-8"))))   # QOL: same helper (already-linked names are skipped), so new references link automatically
 
 # ---------------------------------------------------------------------------
-# Tab 5 - Model: what predicts an unsolved case, said carefully (week 13)
+# Tab 5 - Model: what predicts an unsolved case (week 13)
 # ---------------------------------------------------------------------------
 if nav == "Model":
-    st.subheader("What predicts an unsolved case? (said carefully)")
+    st.subheader("What predicts an unsolved case?")                     # QOL: dropped the "(said carefully)" tag so the heading reads plainly
     st.write("Short answer: **not much.** Every model lands within a few points of a coin flip on cases it had not seen.")
 
     notes_md = MODEL_NOTES_MD.read_text(encoding="utf-8")
@@ -743,6 +880,7 @@ if nav == "Model":
 
     chart_head("What the models leaned on", "Top 10 features. Pick a model below.")
     which = st.pills("Show", ["Decision tree (importance)", "Logistic regression (direction)"],   # buttons instead of radio dots
+                     format_func=title_case,                 # QOL: Title Case on screen only; `which.startswith("Decision")` below still works
                      default="Decision tree (importance)", required=True)   # starts on the decision tree and can't be left empty
     imp = pd.read_csv(IMPORTANCES_CSV, index_col=0).rename_axis("feature").reset_index()
     if which.startswith("Decision"):
@@ -786,6 +924,7 @@ if nav == "Timing":
     st.write("The usual story: a killing at 2 a.m. on a weekend has fewer sober witnesses and a tired shift on duty, "
              "so it should be harder to solve. Here is what Dallas police records say.")
     view = st.pills("Group cases by", ["Time of day", "Day of week", "Police shift"],   # buttons instead of radio dots
+                    format_func=title_case,                  # QOL: Title Case on screen only; `view` keeps the original text for the data filter and `view.lower()`
                     default="Time of day", required=True)    # starts on time of day and can't be left empty
     v = t[t.view == view].sort_values("order")
     p = float(v.p_value.iloc[0])
@@ -838,6 +977,7 @@ if nav == "Who & Where":                         # everything indented below is 
     st.write("Dallas police records give each victim's race and sex and the patrol division where the murder "
              "happened. Here is how the share solved differs across those groups.")   # one plain-English line of setup
     view = st.pills("Group cases by", ["Victim race", "Victim sex", "Police division"],   # buttons, like the Timing tab (wk14 slide 4: widget in)
+                    format_func=title_case,                  # QOL: Title Case on screen only ("Victim race" shows as "Victim Race"); `view` keeps the original text
                     default="Victim race", required=True)    # starts on race and can't be left empty
     v = d[d.view == view].sort_values("order")   # keep only that view's rows, in the order the script set
     p = float(v.p_value.iloc[0])                 # the chance test's p-value for this view
