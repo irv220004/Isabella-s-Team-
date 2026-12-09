@@ -335,7 +335,12 @@ nav = st.session_state.nav                                             # the res
 # ---------------------------------------------------------------------------
 if nav == "Series":
     lo, hi = int(s.year.min()), int(s.year.max())
-    mode = st.pills("View", ["Clearance rate", "5-year average", "Murders reported vs cleared"],   # a row of buttons instead of radio dots
+    # QOL: the three view buttons now display in Title Case. Only the DISPLAYED words change (via format_func below);
+    # the values the rest of the code compares against (mode == "Clearance rate", the heads dict, etc.) stay exactly as they were.
+    pill_names = {"Clearance rate": "Clearance Rate", "5-year average": "5-Year Average",   # internal value -> what the button shows
+                  "Murders reported vs cleared": "Murders Reported vs Cleared"}            # "vs" stays lowercase, as in normal title case
+    mode = st.pills("View", list(pill_names),                            # the options are still the original (sentence-case) values
+                    format_func=pill_names.get,                          # ...but each button is labelled with its Title Case version
                     default="Clearance rate", required=True)   # start on the first; required=True means one is always chosen
     show_nat = False
     if mode == "Clearance rate":
