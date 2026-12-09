@@ -9,7 +9,7 @@ solved more often than murders of men (64% vs 51%). Division rates ranged from 6
 chance could produce. All of these are associations, not causes.
 
 Every number on this page comes from `reports/demographics_casedb.csv`, which `python -m src.demographics` builds
-from `data/case.db` (week 11). The app shows it in the **Who & Where** tab.
+from `data/case.db` (week 11). The app shows it in the **Demographics** tab.
 
 ## Data and definitions
 
