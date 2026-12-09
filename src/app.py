@@ -178,6 +178,14 @@ DARK_EXTRA = """
   [data-testid="stExpander"] summary svg { fill: $ink !important; color: $ink !important; }              /* its little arrow icon */
   [data-testid="stExpanderDetails"] { background: transparent !important; }          /* the content area under the header */
   .stApp iframe { filter: brightness(0.82) contrast(1.05); }
+
+  /* contrast fix: the "Guess again" button (Compare tab). Same cause as the expanders above: Streamlit's base theme is
+     light, so the button kept its light fill while our dark-mode text rules made its words light - unreadable.
+     Give it the dark panel fill, light text and a thin outline. Dark mode only; light mode already looked right. */
+  .st-key-guess_again button { background: $panel !important; border: 1px solid $rule !important; }   /* dark fill + soft outline */
+  .st-key-guess_again button, .st-key-guess_again button p { color: $ink !important; }                 /* light text on the dark fill */
+  .st-key-guess_again button:hover { border-color: $blue !important; }                                 /* blue outline on hover, like other clickable things here */
+  .st-key-guess_again button:hover p { color: $blue !important; }                                      /* ...and blue words, so hover is visible */
 """
 
 
@@ -589,7 +597,7 @@ if nav == "Compare":
                  f"Dallas cleared **{dallas_rate:.0%}** of its murders, which puts it **{ordinal(rank)} of {len(peers)}**. "
                  f"{best.city} cleared {best.clearance:.0%}. {worst.city} cleared {worst.clearance:.0%}.")
         st.markdown(f"**Your guess: {ordinal(guess)}.** {verdict}")
-        if st.button("Guess again"):
+        if st.button("Guess again", key="guess_again"):                  # key lets the dark-mode CSS style just this button (st-key-guess_again)
             st.session_state.compare_revealed = False
             st.rerun()
 if nav == "Compare" and st.session_state.get("compare_revealed"):        # the chart only appears after the reveal
