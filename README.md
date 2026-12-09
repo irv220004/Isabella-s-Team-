@@ -16,6 +16,7 @@ Fall 2026.
 | Tab | What it shows | Reads |
 |---|---|---|
 | Series | Dallas clearance 1965–2025, a year slider, the suspicious-year note, a CSV download | `reports/dallas_series.csv` |
+| Gap | The FBI count against the city's public feed and the Washington Post, year by year | `reports/reporting_gap.csv`, `reports/reporting_gap_wapo.csv` |
 | Compare | Dallas against the US rate and the 15 departments with the most murders | `reports/national_series.csv`, `reports/peer_cities.csv` |
 | Map | 1,567 Dallas homicides, 2007–2017, colored by arrest outcome | `reports/dallas_map.html` |
 | What-If | How many more cases would have been cleared at a chosen rate, with the honesty caption | `reports/dallas_series.csv` |
@@ -24,7 +25,7 @@ Fall 2026.
 | Timing | Are murders at some times of day, days of the week or police shifts solved less often? (city feed only) | `reports/timing_casedb.csv` |
 | Who & Where | Share solved by victim race, victim sex and police division (city feed only) | `reports/demographics_casedb.csv` |
 | Sources | Every dataset and API, with links | — |
-| Methods | Definitions, known limits, and the reporting-gap audit | `reports/reporting_gap.csv` |
+| Methods | Definitions and known limits | — |
 
 The app computes nothing new. Every number in it comes from a committed file in `reports/`, which a script in
 `src/` builds from the original sources.
@@ -68,12 +69,13 @@ The app computes nothing new. Every number in it comes from a committed file in 
   (1,070 of 2,048). Candidate explanations: one row per incident rather than per victim; cases first coded as
   another offense and reclassified later; privacy filtering; the feed being a research copy, not the system of
   record. We tested two. Rows are per victim, so the first is ruled out. Our counts for 2018–2024 are higher than
-  the course handout's earlier fetch, so rows are added after publication, which supports the second. We could not
+  the course handout's earlier fetch, so rows are added after publication, which is consistent with the second (late data entry would look the same). We could not
   test the last two. Full audit and the suspicious-year register: `reports/reporting_gap.md`.
 - WaPo coverage ends early 2017; 2017 has 45 cases. Its Dallas rows record victim race, sex and age as "Unknown"
   on all 1,567 rows, so demographic breakdowns use the city feed instead (`reports/demographics_casedb.md`).
-- Rows quarantined: 2 city-feed rows with impossible years (excluded by the 2014–2026 filter in `src/queries.py`
-  and `src/gap.py`); 17 city-feed rows missing premise or coordinates (dropped by `src/predict_casedb.py`);
+- Rows quarantined: city-feed rows with impossible years (2 in the 2026-12-02 fetch, 0 in the 2026-12-08 fetch;
+  `python -m src.gap` prints the current count; excluded by the 2014–2026 filter in `src/queries.py` and `src/gap.py`);
+  17 city-feed rows missing premise or coordinates (dropped by `src/predict_casedb.py`);
   0 WaPo Dallas rows missing coordinates.
 - The FRED unemployment rate covers the whole metro area, not the city of Dallas.
 - The Factor and Model tabs describe association in small samples, not cause.
@@ -94,7 +96,8 @@ From a fresh clone, in the repo root:
     python -m src.predict_casedb   # reports/feature_importances_casedb.csv, model_notes_casedb.md
     python -m src.timing        # reports/timing_casedb.csv
     python -m src.demographics  # reports/demographics_casedb.csv
-    python -m src.gap           # reports/reporting_gap.csv
+    python -m src.gap           # reports/reporting_gap.csv, reporting_gap_wapo.csv
+    python -m src.model_check   # reports/model_stability_casedb.csv
     streamlit run src/app.py    # http://localhost:8501
 
 The city feed is revised after publication, so a later `fetch_city` gives slightly different counts than the

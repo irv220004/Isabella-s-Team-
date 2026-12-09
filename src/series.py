@@ -62,3 +62,9 @@ for year, reason in suspicious:                 # unpack each (year, reason) pai
     row = per_year.loc[year]                     # .loc[year] pulls out that one row by its index label
     print(f"  {year}: reported={int(row.reported)} cleared={int(row.cleared)} "
           f"clearance={row.clearance:.1%} - {reason}")
+
+# Save the register so the dashboard and the audit writeup read it from a file instead of retyping it.
+register = pd.DataFrame([{"year": y, "reported": int(per_year.loc[y].reported), "cleared": int(per_year.loc[y].cleared),
+                          "clearance": round(per_year.loc[y].clearance, 4), "reason": why} for y, why in suspicious])
+register.to_csv("reports/suspicious_years.csv", index=False)
+print("\nsaved: reports/suspicious_years.csv")
