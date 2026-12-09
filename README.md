@@ -3,9 +3,9 @@
 A 60-year audit of how often Dallas police clear murders. Built by Isabella's Team for ITSS/OPRE 3312,
 Fall 2026.
 
-**Live app: http://45.33.11.101**
-(also at http://45.33.11.101:8501). It runs on a Linode Nanode in the Dallas datacenter, as a systemd service
-(`clearance`), with nginx forwarding port 80 to Streamlit on 8501.
+**Live app: https://dallaspdclearance.com**
+(backup address: http://45.33.11.101:8501). It runs on a Linode Nanode in the Dallas datacenter, as a systemd
+service (`clearance`), with nginx forwarding web traffic to Streamlit on port 8501.
 
 <img src="docs/phone_screenshot.png" alt="The Dallas Clearance Project dashboard open on a phone, dark mode: in 1965 Dallas police cleared 94% of reported murders, by 2024 it was 46%" width="320">
 
