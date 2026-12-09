@@ -428,12 +428,14 @@ UP, DOWN = int(chg.idxmax()), int(chg.idxmin())                  # the biggest r
 first, last = full.iloc[0], full.iloc[-1]
 peak, low = full.loc[full.clearance.idxmax()], full.loc[full.clearance.idxmin()]
 if nav == "Series":                                                    # QOL: draw the finding and the stat boxes on the Series tab only
-    st.markdown(                                                       # (the lines below are unchanged apart from being indented under this "if")
-        f'<p class="finding">In {int(first.year)}, Dallas police cleared <b>{first.clearance:.0%}</b> of reported murders. '
-        f'By {int(last.year)} it was <b>{last.clearance:.0%}</b>. The decline is long and uneven, '
-        f'and one year, {UP}, looks like a data event. And Dallas\'s own public incident feed lists only '
-        f'<b>{_feed_share:.0%}</b> as many murders as the FBI series.</p>',
-        unsafe_allow_html=True)
+    up_rate = s.set_index("year").clearance[UP]                       # the clearance rate in the biggest-jump year (2017 today: 80%)
+    st.markdown(                                                       # two short paragraphs: the main finding, then the separate data problem
+        f'<p class="finding">Dallas police solved <b>{first.clearance:.0%}</b> of murders in {int(first.year)}. '
+        f'By {int(last.year)}, they solved <b>{last.clearance:.0%}</b>. The drop was gradual, except for {UP}, '
+        f'when a backlog of old cases closed at once and briefly pushed the rate to {up_rate:.0%}.</p>'
+        f'<p class="finding">There\'s a second problem: the city\'s public crime database lists only about '
+        f'<b>{_feed_share:.0%}</b> of the murders Dallas reports to the FBI.</p>',   # see the Methods tab and reports/reporting_gap.md
+        unsafe_allow_html=True)                                        # needed so the <p> and <b> tags render instead of showing as text
 
     k1, k2, k3, k4 = st.columns(4)                                     # four side-by-side stat boxes
     k1.metric(f"Peak ({int(peak.year)})", f"{peak.clearance:.0%}")     # the best year
