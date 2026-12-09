@@ -350,14 +350,23 @@ nav = st.session_state.nav                                             # the res
 # ---------------------------------------------------------------------------
 if nav == "Series":
     lo, hi = int(s.year.min()), int(s.year.max())
-    years = st.sidebar.slider("Years", lo, hi, (lo, hi))                 # two-handled range slider, in the sidebar under the menu
-    mode = st.pills("View", ["Clearance rate", "5-year average", "Murders reported vs cleared"],   # a row of buttons instead of radio dots
+    # QOL: the three view buttons now display in Title Case. Only the DISPLAYED words change (via format_func below);
+    # the values the rest of the code compares against (mode == "Clearance rate", the heads dict, etc.) stay exactly as they were.
+    pill_names = {"Clearance rate": "Clearance Rate", "5-year average": "5-Year Average",   # internal value -> what the button shows
+                  "Murders reported vs cleared": "Murders Reported vs Cleared"}            # "vs" stays lowercase, as in normal title case
+    mode = st.pills("View", list(pill_names),                            # the options are still the original (sentence-case) values
+                    format_func=pill_names.get,                          # ...but each button is labelled with its Title Case version
                     default="Clearance rate", required=True)   # start on the first; required=True means one is always chosen
     show_nat = False
     if mode == "Clearance rate":
         picked = st.pills("U.S. comparison", ["Compare with the average U.S. police department"],   # a single on/off button (replaces the switch)
                           selection_mode="multi", label_visibility="collapsed")   # "multi" lets a second click turn it off; no label above it
         show_nat = bool(picked)                                          # picked is a list: empty = off, one item = on
+
+    # QOL: the year-range slider moved here from the sidebar. It now sits with the other Series controls, just above the
+    # chart it filters, and it is created for all three views (Clearance rate, 5-year average, Murders reported vs cleared)
+    # because it runs before the chart code below, which reads `years` to crop the data.
+    years = st.slider("Years", lo, hi, (lo, hi))                         # same two-handled range slider, now in the main page instead of st.sidebar
 
     d = s.copy()
     d["rate_pct"] = d.clearance * 100
