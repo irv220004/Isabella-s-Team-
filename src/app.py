@@ -363,11 +363,19 @@ if nav == "Series":
             x=xax, y=alt.Y("murders:Q", title="Murders per year"), color=color)
         dots = lines.mark_point(filled=True, size=70).encode(
             opacity=alt.condition(nearest, alt.value(1), alt.value(0)))
-        pick = alt.Chart(view).mark_point(opacity=0).encode(x=xax).add_params(nearest)
-        rule = alt.Chart(view).mark_rule(color=MUTED, strokeWidth=1).encode(
-            x=xax, tooltip=[alt.Tooltip("year:Q", format="d"), alt.Tooltip("reported:Q", title="Reported"),
-                            alt.Tooltip("cleared:Q", title="Cleared"),
-                            alt.Tooltip("rate_pct:Q", title="Clearance %", format=".0f")]).transform_filter(nearest)
+        # QOL fix: Streamlit auto-builds a tooltip from any layer that has none (that is why only the year, then
+        # "year + one number", appeared). So we give the invisible picker layer the real tooltip ourselves, and
+        # switch the tooltip off on the line and dot layers so nothing else competes with it.
+        tips = [alt.Tooltip("year:Q", format="d"), alt.Tooltip("reported:Q", title="Reported"),   # year, then the reported count
+                alt.Tooltip("cleared:Q", title="Cleared"),                                           # ...and the cleared count, as its own number
+                alt.Tooltip("rate_pct:Q", title="Clearance %", format=".0f")]                        # ...and the clearance rate
+        lines = lines.encode(tooltip=alt.value(None))                    # no automatic tooltip on the lines
+        dots = dots.encode(tooltip=alt.value(None))                      # no automatic tooltip on the highlight dots
+        pick = alt.Chart(view).mark_point(opacity=0).encode(             # invisible layer that tracks the pointer
+            x=xax, y=alt.Y("reported:Q", title="Murders per year"),      # y keeps the "nearest" pick working; same title so the axis label doesn't merge
+            tooltip=tips).add_params(nearest)                            # the explicit tooltip lives here now
+        rule = alt.Chart(view).mark_rule(color=MUTED, strokeWidth=1).encode(   # the vertical hover line
+            x=xax, tooltip=tips).transform_filter(nearest)               # same tooltip, so it reads the same wherever the pointer lands
         chart = lines + dots + pick + rule
     else:
         ycol = "rate_pct" if mode == "Clearance rate" else "rate_5yr"
