@@ -289,6 +289,21 @@ def chart_head(title: str, sub: str = "") -> None:
                 unsafe_allow_html=True)
 
 
+def title_case(text: str) -> str:
+    """Title Case for button labels: capitalise each word except small ones ('of', 'vs'...) that are not first.
+    Used only to DISPLAY pill labels (format_func); the real values the code compares against are never changed."""
+    small = {"of", "vs", "the", "and", "a", "in"}      # small words that stay lowercase mid-label
+    out = []                                           # the finished words
+    for i, word in enumerate(text.split(" ")):         # go word by word, remembering the position
+        core = word.lstrip("(")                        # ignore an opening bracket, so "(lag" is treated as "lag"
+        lead = word[:len(word) - len(core)]            # ...but remember the bracket so we can put it back
+        if i > 0 and core.lower() in small:            # a small word that is not the first word:
+            out.append(word)                           # keep it as it is
+        else:                                          # any other word:
+            out.append(lead + core[:1].upper() + core[1:])   # capitalise its first letter, leave the rest alone
+    return " ".join(out)                               # glue the words back together
+
+
 s = load_series()                                # s = the series table, used by several tabs
 full = s[s.year != PARTIAL_YEAR]                 # complete years only, for headline numbers
 
@@ -632,6 +647,7 @@ if nav == "Factor":
     st.subheader("Does unemployment move with clearance?")
     res_all = load_factor_results()
     lag = st.pills("Unemployment measured", ["Same year", "Prior year (lag 1)"],   # buttons instead of radio dots
+                   format_func=title_case,                   # QOL: buttons DISPLAY in Title Case; `lag` itself keeps the original text
                    default="Same year", required=True)       # starts on "Same year" and can't be left empty
     res = res_all.loc["same_year" if lag == "Same year" else "lag1"]       # numbers computed by src/factor.py, not here
     f = load_factor().copy()
@@ -692,6 +708,7 @@ if nav == "Model":
 
     chart_head("What the models leaned on", "Top 10 features. Pick a model below.")
     which = st.pills("Show", ["Decision tree (importance)", "Logistic regression (direction)"],   # buttons instead of radio dots
+                     format_func=title_case,                 # QOL: Title Case on screen only; `which.startswith("Decision")` below still works
                      default="Decision tree (importance)", required=True)   # starts on the decision tree and can't be left empty
     imp = pd.read_csv(IMPORTANCES_CSV, index_col=0).rename_axis("feature").reset_index()
     if which.startswith("Decision"):
@@ -735,6 +752,7 @@ if nav == "Timing":
     st.write("The usual story: a killing at 2 a.m. on a weekend has fewer sober witnesses and a tired shift on duty, "
              "so it should be harder to solve. Here is what Dallas police records say.")
     view = st.pills("Group cases by", ["Time of day", "Day of week", "Police shift"],   # buttons instead of radio dots
+                    format_func=title_case,                  # QOL: Title Case on screen only; `view` keeps the original text for the data filter and `view.lower()`
                     default="Time of day", required=True)    # starts on time of day and can't be left empty
     v = t[t.view == view].sort_values("order")
     p = float(v.p_value.iloc[0])
@@ -787,6 +805,7 @@ if nav == "Who & Where":                         # everything indented below is 
     st.write("Dallas police records give each victim's race and sex and the patrol division where the murder "
              "happened. Here is how the share solved differs across those groups.")   # one plain-English line of setup
     view = st.pills("Group cases by", ["Victim race", "Victim sex", "Police division"],   # buttons, like the Timing tab (wk14 slide 4: widget in)
+                    format_func=title_case,                  # QOL: Title Case on screen only ("Victim race" shows as "Victim Race"); `view` keeps the original text
                     default="Victim race", required=True)    # starts on race and can't be left empty
     v = d[d.view == view].sort_values("order")   # keep only that view's rows, in the order the script set
     p = float(v.p_value.iloc[0])                 # the chance test's p-value for this view
