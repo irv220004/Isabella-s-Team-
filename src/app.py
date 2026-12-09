@@ -658,10 +658,10 @@ if nav == "Factor":
         st.markdown(hide_blanks(FACTOR_MD.read_text(encoding="utf-8")))
 
 # ---------------------------------------------------------------------------
-# Tab 5 - Model: what predicts an unsolved case, said carefully (week 13)
+# Tab 5 - Model: what predicts an unsolved case (week 13)
 # ---------------------------------------------------------------------------
 if nav == "Model":
-    st.subheader("What predicts an unsolved case? (said carefully)")
+    st.subheader("What predicts an unsolved case?")                     # QOL: dropped the "(said carefully)" tag so the heading reads plainly
     st.write("Short answer: **not much.** Every model lands within a few points of a coin flip on cases it had not seen.")
 
     notes_md = MODEL_NOTES_MD.read_text(encoding="utf-8")

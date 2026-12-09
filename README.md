@@ -21,7 +21,7 @@ Fall 2026.
 | Map | 1,567 Dallas homicides, 2007–2017, colored by arrest outcome | `reports/dallas_map.html` |
 | What-If | How many more cases would have been cleared at a chosen rate, with the honesty caption | `reports/dallas_series.csv` |
 | Factor | Is DFW unemployment associated with clearance? (OLS) | `reports/factor_merged.csv`, `reports/factor_results.csv`, `reports/factor_writeup.md` |
-| Model | What predicts an unsolved case, said carefully | `reports/feature_importances_casedb.csv`, `reports/model_notes_casedb.md` |
+| Model | What predicts an unsolved case | `reports/feature_importances_casedb.csv`, `reports/model_notes_casedb.md` |
 | Timing | Are murders at some times of day, days of the week or police shifts solved less often? (city feed only) | `reports/timing_casedb.csv` |
 | Who & Where | Share solved by victim race, victim sex and police division (city feed only) | `reports/demographics_casedb.csv` |
 | Sources | Every dataset and API, with links | — |
