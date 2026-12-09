@@ -18,7 +18,7 @@ Fall 2026.
 | Series | Dallas clearance 1965–2025, a year slider, the suspicious-year note, a CSV download | `reports/dallas_series.csv` |
 | Reporting Gap | The FBI count against the city's public feed and the Washington Post, year by year | `reports/reporting_gap.csv`, `reports/reporting_gap_wapo.csv` |
 | Compare | Dallas against the US rate and the 15 departments with the most murders | `reports/national_series.csv`, `reports/peer_cities.csv` |
-| Map | 1,567 Dallas homicides, 2007–2017, colored by arrest outcome | `reports/dallas_map.html` |
+| Map | 1,567 Dallas homicides, 2007–2017, colored by arrest outcome | `reports/dallas_map_cases.csv` (filtered by the year slider), `reports/dallas_map.html` |
 | What-If | How many more cases would have been cleared at a chosen rate, with the honesty caption | `reports/dallas_series.csv` |
 | Unemployment | Is DFW unemployment associated with clearance? (OLS) | `reports/factor_merged.csv`, `reports/factor_results.csv`, `reports/factor_writeup.md` |
 | Model | What predicts an unsolved case, said carefully | `reports/feature_importances_casedb.csv`, `reports/model_notes_casedb.md` |
@@ -89,7 +89,7 @@ From a fresh clone, in the repo root:
     python -m src.get_data      # data/map_ucr.csv, data/wapo_dallas.csv
     python -m src.series        # reports/dallas_series.csv
     python -m src.charts        # reports/clearance_trend.png
-    python -m src.casemap       # reports/dallas_map.html
+    python -m src.casemap       # reports/dallas_map.html + reports/dallas_map_cases.csv
     python -m src.context       # reports/national_series.csv, reports/peer_cities.csv
     python -m src.fetch_city    # data/case.db
     python -m src.factor        # reports/factor_merged.csv, factor_results.csv, factor_ols_summary.txt
