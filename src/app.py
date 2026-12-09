@@ -2,7 +2,7 @@
 Run from the repo root (the labs folder):  streamlit run src/app.py
 
 The app only READS files in reports/ (it computes nothing new except display
-transforms: rolling averages, a live OLS fit for the Factor tab, chart layout).
+transforms: rolling averages, a live OLS fit for the Unemployment tab, chart layout).
 """
 from pathlib import Path                         # builds file paths that work on any computer (week 8)
 
@@ -356,13 +356,15 @@ full = s[s.year != PARTIAL_YEAR]                 # complete years only, for head
 # QOL: the header's finding and stat boxes now appear only on the Series tab, so the app has to know which tab is
 # selected BEFORE it draws the header. The sidebar draws in the sidebar wherever this code sits, so nothing moves on screen.
 # ---------------------------------------------------------------------------
-NAV = ["Series", "Gap", "Compare", "Map", "What-If", "Factor", "Model", "Timing", "Who & Where", "Sources", "Methods"]
+NAV = ["Series", "Gap", "Compare", "Map", "What-If", "Factor", "Model", "Timing", "Who & Where", "Sources", "Methods"]   # INTERNAL names: the code below compares against these (if nav == "Gap": ...), so they stay as they are
+NAV_LABELS = {"Gap": "Reporting Gap", "Factor": "Unemployment",       # QOL: what the sidebar buttons SHOW. Only tabs listed here are renamed;
+              "Who & Where": "Demographics", "Methods": "How to Read"}   # every other tab shows its internal name unchanged
 if "nav" not in st.session_state:                                      # very first visit: no section chosen yet
     st.session_state.nav = NAV[0]                                      # start on "Series" (the first name in the list)
 st.sidebar.markdown('<p class="nav-label">Go to</p>', unsafe_allow_html=True)   # small heading above the menu (styled by .nav-label)
 for name in NAV:                                                       # one button per section, top to bottom
     is_current = st.session_state.nav == name                          # True for the section being shown right now
-    clicked = st.sidebar.button(name, key=f"nav_{name}",               # a button in the sidebar; the key keeps each button distinct
+    clicked = st.sidebar.button(NAV_LABELS.get(name, name), key=f"nav_{name}",   # the button shows the new label (or the internal name if there is none); the key still uses the internal name so it stays distinct and stable
                                 type="primary" if is_current else "secondary",   # "primary" = highlighted (current); "secondary" = plain
                                 use_container_width=True)              # stretch to the full sidebar width so it is easy to click
     if clicked:                                                        # the person just pressed this button
@@ -986,7 +988,7 @@ if nav == "Sources":
     SOURCES = pd.DataFrame([
         {"Source": "FBI Uniform Crime Report, via the Murder Accountability Project",
          "What we used": "Murders reported and cleared per year, Dallas PD (ORI TXDPD00)",
-         "Coverage": "1965-2025 (MAP update of 2026-08-18)", "Feeds": "Series, Gap, Compare, What-If, Factor",
+         "Coverage": "1965-2025 (MAP update of 2026-08-18)", "Feeds": "Series, Reporting Gap, Compare, What-If, Unemployment",   # tab names as the sidebar now shows them
          "Local file": "reports/dallas_series.csv",
          "Link": "https://www.murderdata.org/p/data-docs.html"},
         {"Source": "Washington Post homicide database",
@@ -996,12 +998,12 @@ if nav == "Sources":
          "Link": "https://github.com/washingtonpost/data-homicides"},
         {"Source": "FRED, Federal Reserve Bank of St. Louis",
          "What we used": "Annual unemployment rate, Dallas-Fort Worth-Arlington area (series LAUMT481910000000003A)",
-         "Coverage": "1990-2025 (downloaded 2026-11-18)", "Feeds": "Factor",
+         "Coverage": "1990-2025 (downloaded 2026-11-18)", "Feeds": "Unemployment",   # was "Factor"
          "Local file": "reports/factor_merged.csv",
          "Link": "https://fred.stlouisfed.org/series/LAUMT481910000000003A"},
         {"Source": "Dallas OpenData, Police Incidents",
          "What we used": "Murder-type incidents with status, premise, division and coordinates",
-         "Coverage": "2014-2026 (1,169 incidents, pulled live via API)", "Feeds": "Model, Timing, Who & Where, Methods",
+         "Coverage": "2014-2026 (1,169 incidents, pulled live via API)", "Feeds": "Model, Timing, Demographics, How to Read",   # tab names as the sidebar now shows them
          "Local file": "reports/feature_importances_casedb.csv",
          "Link": "https://www.dallasopendata.com/resource/qv6i-rri7.json"},
     ])
@@ -1049,7 +1051,7 @@ if nav == "Sources":
 - `src/gap.py` builds `reports/reporting_gap.csv` (the FBI count vs the city feed, year by year).
 """)
     st.caption("The three crime sources cover different years and define a solved case differently, so we do not "
-               "compare their solve rates head to head; the Methods tab compares only their murder counts. All data are aggregate; real victims are in the originals, so no names appear here.")
+               "compare their solve rates head to head; the Reporting Gap tab compares only their murder counts. All data are aggregate; real victims are in the originals, so no names appear here.")
 
 # ---------------------------------------------------------------------------
 # Tab 7 - Methods: definitions, sources, rules
@@ -1064,7 +1066,7 @@ year, so one year's rate can exceed 100% or jump when old cases close.
 **Sources:** see the Sources tab.
 
 **Three definitions in use** (the axis label always says which):
-- **FBI "cleared"**: an arrest or an "exceptional" clearance, such as the suspect's death. Used on Series, Gap, Compare, What-If and Factor.
+- **FBI "cleared"**: an arrest or an "exceptional" clearance, such as the suspect's death. Used on Series, Reporting Gap, Compare, What-If and Unemployment.
 - **Washington Post "closed by arrest"**: arrests only. Used on the Map.
 - **City status rule**: solved means any status other than Open or Suspended. Used on Model and Timing.
 
@@ -1075,13 +1077,13 @@ They are not interchangeable.
 - 2017-2018 is a suspicious spike and drop, flagged rather than smoothed away.
 - The three sources cover different years and define "unsolved" differently. The one place two of them are
   compared year by year is the reporting-gap audit below, which counts murders, not clearance rates.
-- The Factor and Model tabs describe association in small samples, not cause.
+- The Unemployment and Model tabs describe association in small samples, not cause.
 
 **Ground rules:** aggregate analysis only. Real victims are in these files, so no names appear in any chart,
 table or commit.
 """)
 
-    st.markdown("**The reporting gap** (FBI count against the city's public feed) has its own tab: **Gap**. "
+    st.markdown("**The reporting gap** (FBI count against the city's public feed) has its own tab: **Reporting Gap**. "
                 "The full writeup is `reports/reporting_gap.md`.")
 
 st.markdown('<div class="site-foot">Data: FBI Uniform Crime Report via the Murder Accountability Project, Washington Post, '
