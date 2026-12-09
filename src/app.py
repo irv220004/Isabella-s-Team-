@@ -75,6 +75,21 @@ CSS = Template("""
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);   /* pin its center to the button's center, whatever else is inside */
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='$ink_url' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='M9 3v18'/%3E%3C/svg%3E") center / contain no-repeat; }   /* a rounded square with a divider line = "side panel"; stroke color is the page ink color for this mode */
 
+  /* ---- light/dark button: a thin line icon you click to switch themes ----
+     It is a normal Streamlit button whose words are hidden (they stay in the page for screen readers);
+     the icon below is drawn on top. Styled like the sidebar's panel button so the two feel related. */
+  .st-key-theme_btn { align-self: flex-end; margin-left: auto; }   /* the wrapper only fits the button, so move the wrapper itself to the right edge of its column (in line with the page's right margin) */
+  .st-key-theme_btn button {                                    /* the theme button, found by the key we gave it */
+    position: relative; width: 2.4rem; min-height: 2.4rem; padding: 0;   /* a comfortable square tap target */
+    border: 0; border-radius: 6px; background: transparent; box-shadow: none;   /* no outline or box until hover */
+    font-size: 0; color: transparent; }                         /* hide the button's words (font-size 0) */
+  .st-key-theme_btn button:hover { background: $rule; }         /* faint fill on hover so it still feels clickable */
+  .st-key-theme_btn button p { display: none; }                 /* belt and braces: hide the label paragraph too */
+  .st-key-theme_btn button::after {                             /* draw the icon */
+    content: ""; display: block; width: 1.3rem; height: 1.3rem;   /* an empty box the size of the icon */
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);   /* pin its center to the button's center */
+    background: url("$theme_icon") center / contain no-repeat; }    /* $theme_icon = the sun or moon drawing (filled in by apply_theme) */
+
   /* ---- sidebar menu: plain buttons instead of radio bullets ---- */
   .nav-label { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
     color: $muted; margin: 0.2rem 0 0.4rem 0.2rem; }           /* the small "GO TO" heading above the menu */
@@ -171,7 +186,14 @@ def apply_theme(dark: bool) -> dict:
     pal = PALETTES["dark" if dark else "light"]
     extra = Template(DARK_EXTRA).substitute(pal) if dark else ""
     ink_url = pal["ink"].replace("#", "%23")             # a "#" would break the icon's data: web address, so write it as %23
-    st.markdown(CSS.substitute(pal, dark_extra=extra, ink_url=ink_url), unsafe_allow_html=True)   # fill every $name in the CSS and inject it
+    svg_open = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "   # start of a 24x24 line drawing...
+                f"stroke='{ink_url}' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E")      # ...drawn in this mode's text color
+    moon = "%3Cpath d='M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z'/%3E"                                                  # a crescent
+    sun = ("%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41"   # a circle plus eight rays
+           "M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41'/%3E")
+    theme_icon = svg_open + (sun if dark else moon) + "%3C/svg%3E"       # the button shows the theme a click switches TO: sun while dark, moon while light
+    st.markdown(CSS.substitute(pal, dark_extra=extra, ink_url=ink_url, theme_icon=theme_icon),   # fill every $name in the CSS (now incl. the icon)...
+                unsafe_allow_html=True)                                                          # ...and inject it
     return pal
 
 
@@ -180,9 +202,22 @@ try:                                                   # start in whatever the v
 except Exception:
     prefers_dark = False
 
+if "dark_mode" not in st.session_state:               # first visit of this browser session only:
+    st.session_state["dark_mode"] = prefers_dark       # start from the browser/OS preference, then remember the choice
+
+
+def flip_theme():
+    """Runs when the theme button is clicked: swap light <-> dark in the remembered state."""
+    st.session_state["dark_mode"] = not st.session_state["dark_mode"]     # True becomes False and vice versa
+
+
 _pad, head_r = st.columns([6, 1.2])
 with head_r:
-    dark = st.toggle("Dark mode", value=prefers_dark, key="dark_mode")
+    # QOL (variation 2): instead of a switch, a plain button. Clicking the icon flips the theme. The button's words are
+    # hidden by CSS in apply_theme and replaced by a line icon showing the theme a click switches TO.
+    # on_click runs flip_theme BEFORE the page reruns, so the new theme is already in place when the page redraws.
+    st.button("Switch between light and dark mode", key="theme_btn", on_click=flip_theme)   # label stays for screen readers
+dark = st.session_state["dark_mode"]                   # the rest of the app reads `dark` exactly as before
 PAL = apply_theme(dark)
 BLUE, ORANGE, INK, MUTED, GRID = PAL["blue"], PAL["orange"], PAL["ink"], PAL["muted"], PAL["rule"]
 st.markdown('<div class="masthead"><h1>The Dallas Clearance Project</h1>'
