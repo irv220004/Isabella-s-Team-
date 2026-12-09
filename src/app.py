@@ -592,26 +592,44 @@ if nav == "Map":
 # ---------------------------------------------------------------------------
 if nav == "What-If":
     st.subheader("What if Dallas had held a different clearance rate?")
+    lo, hi = int(s.year.min()), int(s.year.max())                        # first and last year in the data (1965 and 2025 today)
     base = st.slider("Counterfactual clearance rate (%)", 30, 90, 62)
+    # QOL: a second slider picks WHICH years the counterfactual rate applies to (default = every year, as before).
+    span = st.slider("Apply it to these years", lo, hi, (lo, hi),        # two-handled range slider, same style as the Series tab's
+                     key="whatif_years")                                 # the key gives the slider a CSS hook (st-key-whatif_years) so the spacing rule below touches only this one
+    st.markdown("<style>.st-key-whatif_years [data-testid='stWidgetLabel'] { padding-bottom: 0.7rem; }</style>",   # QOL: a little space between the label and the year numbers under it,
+                unsafe_allow_html=True)                                  # which were sitting right against the label
     cf = s.copy()
     cf["rate_pct"] = cf.clearance * 100
-    extra = (cf.reported * base / 100 - cf.cleared).clip(lower=0)       # extra cases per year; 0 when the year already beat it
-    m1, m2 = st.columns(2)
-    m1.metric("Additional murders that would have been cleared, 1965-2025", f"{int(extra.sum()):,}")
-    below = int((cf.rate_pct < base).sum())
-    m2.metric(f"Years below {base}%", f"{below} of {len(cf)}")
+    inside = cf.year.between(*span)                                      # True for the years in the chosen range (both ends included)
+    extra = ((cf.reported * base / 100 - cf.cleared).clip(lower=0)       # extra cases per year; 0 when the year already beat the rate...
+             .where(inside, 0))                                          # ...and 0 for every year outside the chosen range
+    span_text = f"{span[0]}-{span[1]}" if span[0] != span[1] else f"{span[0]}"   # "1990-2000", or just "1990" if one year is picked
+    m1, m2 = st.columns([2, 1])                                          # QOL: give the first box more room so its longer label is not cut off
+    m1.metric(f"Additional murders that would have been cleared, {span_text}", f"{int(extra.sum()):,}")   # label now follows the chosen years
+    below = int(((cf.rate_pct < base) & inside).sum())                   # chosen years whose actual rate was under the counterfactual
+    m2.metric(f"Years below {base}%", f"{below} of {int(inside.sum())}")   # "of N" = how many years are in the chosen range (11 for 1990-2000)
 
-    long = pd.concat([cf[["year", "rate_pct"]].assign(series="Actual"),
-                      cf[["year"]].assign(rate_pct=base, series=f"Counterfactual ({base}%)")])
+    cfp = cf[inside]                                                     # only the chosen years carry the counterfactual line
+    long = pd.concat([cf[["year", "rate_pct"]].assign(series="Actual"),  # the Actual line always covers every year, for context
+                      cfp[["year"]].assign(rate_pct=base, series=f"Counterfactual ({base}%)")])   # the dashed line covers just the chosen years
     cdom = ["Actual", f"Counterfactual ({base}%)"]
+    xax = alt.X("year:Q", axis=alt.Axis(format="d", title=None, tickMinStep=5), scale=alt.Scale(nice=False, zero=False))   # one x axis shared by every layer
     wi = alt.Chart(long).mark_line(strokeWidth=2.5).encode(
-        x=alt.X("year:Q", axis=alt.Axis(format="d", title=None, tickMinStep=5), scale=alt.Scale(nice=False, zero=False)),
+        x=xax,
         y=alt.Y("rate_pct:Q", title="Clearance rate (%), FBI definition", scale=alt.Scale(domain=[0, 100])),
         color=alt.Color("series:N", title=None, scale=alt.Scale(domain=cdom, range=[BLUE, ORANGE])),
         strokeDash=alt.StrokeDash("series:N", title=None, scale=alt.Scale(domain=cdom, range=[[1, 0], [6, 4]])),
         tooltip=[alt.Tooltip("year:Q", format="d"), "series:N", alt.Tooltip("rate_pct:Q", title="%", format=".0f")])
-    chart_head("Actual clearance rate against the rate you chose", "Dashed orange line = the counterfactual.")
-    st.altair_chart(style(wi, 320), width="stretch")
+    band = alt.Chart(pd.DataFrame({"a": [span[0] - 0.5], "b": [span[1] + 0.5]})).mark_rect(   # a light strip behind the chosen years
+        color=ORANGE, opacity=PAL["band"]).encode(x="a:Q", x2="b:Q")     # half a year either side so the first and last year sit inside it
+    layers = [band, wi]                                                  # the strip goes first so the lines draw on top of it
+    if span[0] == span[1]:                                               # a single year makes a one-point "line", which draws nothing...
+        layers.append(alt.Chart(cfp.assign(rate_pct=base)).mark_point(   # ...so add a visible dot for it
+            color=ORANGE, filled=True, size=80).encode(x=xax, y="rate_pct:Q"))
+    chart_head("Actual clearance rate against the rate you chose",
+               "Dashed orange line = the counterfactual, applied only to the shaded years.")   # says where the dashed line applies
+    st.altair_chart(style(alt.layer(*layers), 320), width="stretch")
     st.caption("A model, not a promise. It assumes the clearance rate is a dial and nothing else changes. "
                "It describes what outcomes would have been if rates had matched - not that anyone "
                "tried less hard.")
