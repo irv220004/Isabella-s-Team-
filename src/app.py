@@ -593,7 +593,7 @@ if nav == "Map":
 if nav == "What-If":
     st.subheader("What if Dallas had held a different clearance rate?")
     lo, hi = int(s.year.min()), int(s.year.max())                        # first and last year in the data (1965 and 2025 today)
-    base = st.slider("Counterfactual clearance rate (%)", 30, 90, 62)
+    base = st.slider("Counterfactual clearance rate (%)", 0, 100, 62)       # QOL: widened from 30-90 to 0-100 now that both directions are shown; 62 stays the default
     # QOL: a second slider picks WHICH years the counterfactual rate applies to (default = every year, as before).
     span = st.slider("Apply it to these years", lo, hi, (lo, hi),        # two-handled range slider, same style as the Series tab's
                      key="whatif_years")                                 # the key gives the slider a CSS hook (st-key-whatif_years) so the spacing rule below touches only this one
