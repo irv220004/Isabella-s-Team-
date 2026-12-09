@@ -432,7 +432,8 @@ if nav == "Series":                                                    # QOL: dr
     st.markdown(                                                       # two short paragraphs: the main finding, then the separate data problem
         f'<p class="finding">Dallas police solved <b>{first.clearance:.0%}</b> of murders in {int(first.year)}. '
         f'By {int(last.year)}, they solved <b>{last.clearance:.0%}</b>. The drop was gradual, except for {UP}, '
-        f'when a backlog of old cases closed at once and briefly pushed the rate to {up_rate:.0%}.</p>'
+        f'when the rate briefly jumped to {up_rate:.0%}. That spike is most likely a counting effect, such as older '
+        f'cases being closed and credited to that year, not a real one-year improvement; the data cannot confirm which.</p>'
         f'<p class="finding">There\'s a second problem: the city\'s public crime database lists only about '
         f'<b>{_feed_share:.0%}</b> of the murders Dallas reports to the FBI.</p>',   # see the Methods tab and reports/reporting_gap.md
         unsafe_allow_html=True)                                        # needed so the <p> and <b> tags render instead of showing as text
