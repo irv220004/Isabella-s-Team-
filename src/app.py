@@ -388,7 +388,8 @@ def title_case(text: str) -> str:
         if i > 0 and core.lower() in small:            # a small word that is not the first word:
             out.append(word)                           # keep it as it is
         else:                                          # any other word:
-            out.append(lead + core[:1].upper() + core[1:])   # capitalise its first letter, leave the rest alone
+            parts = core.split("-")                    # QOL: also capitalise after a hyphen, so "5-year" becomes "5-Year" (the Series button needs this)
+            out.append(lead + "-".join(p[:1].upper() + p[1:] for p in parts))   # capitalise each part's first letter (a digit stays a digit), leave the rest alone
     return " ".join(out)                               # glue the words back together
 
 
@@ -448,12 +449,11 @@ if nav == "Series":                                                    # QOL: dr
 # ---------------------------------------------------------------------------
 if nav == "Series":
     lo, hi = int(s.year.min()), int(s.year.max())
-    # QOL: the three view buttons now display in Title Case. Only the DISPLAYED words change (via format_func below);
-    # the values the rest of the code compares against (mode == "Clearance rate", the heads dict, etc.) stay exactly as they were.
-    pill_names = {"Clearance rate": "Clearance Rate", "5-year average": "5-Year Average",   # internal value -> what the button shows
-                  "Murders reported vs cleared": "Murders Reported vs Cleared"}            # "vs" stays lowercase, as in normal title case
-    mode = st.pills("View", list(pill_names),                            # the options are still the original (sentence-case) values
-                    format_func=pill_names.get,                          # ...but each button is labelled with its Title Case version
+    # QOL: the three view buttons use the shared title_case helper, like the pills on the other tabs (it replaces the hand-written
+    # label table that used to live here). Only the DISPLAYED words change; the values the rest of the code compares against
+    # (mode == "Clearance rate", the heads dict, etc.) stay exactly as they were.
+    mode = st.pills("View", ["Clearance rate", "5-year average", "Murders reported vs cleared"],   # the options are still the original (sentence-case) values
+                    format_func=title_case,                              # ...but each button is labelled with its Title Case version
                     default="Clearance rate", required=True)   # start on the first; required=True means one is always chosen
     show_nat = False
     if mode == "Clearance rate":
