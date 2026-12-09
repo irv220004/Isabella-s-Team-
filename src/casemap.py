@@ -14,6 +14,13 @@ n_arrest = len(w[w["disposition"] == "Closed by arrest"])       # count closed b
 n_without = len(w[w["disposition"] == "Closed without arrest"]) # count closed with NO arrest (exceptional means)
 print("Open:", n_open, "| Closed by arrest:", n_arrest, "| Closed without arrest:", n_without)   # expect 676 / 813 / 78
 
+# QOL (map timeline): also save a small name-free table so the app can draw its own map and filter it by year.
+cases = w[["reported_date", "lat", "lon", "disposition"]].copy()          # keep only what the map needs: no names, no ids, no victim details
+cases["year"] = cases["reported_date"] // 10000                           # reported_date looks like 20070103 (yyyymmdd), so dividing by 10,000 leaves the year, 2007
+cases = cases[["year", "lat", "lon", "disposition"]]                      # the exact date is not needed; the slider works in whole years
+cases.to_csv("reports/dallas_map_cases.csv", index=False)                 # written next to the other report files so the app can read it
+print("saved: reports/dallas_map_cases.csv (", len(cases), "rows )")       # confirm the file and its row count (expect 1567)
+
 m = folium.Map(location=[32.78, -96.80],     # center the map on downtown Dallas (latitude, longitude)
                zoom_start=11)                # zoom level 11 = whole city visible; default OpenStreetMap basemap (slide 6)
 # (the supplement's tiles="cartodbpositron" basemap now needs a CartoDB API key, so we keep the slide's default)
