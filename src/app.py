@@ -606,9 +606,28 @@ if nav == "What-If":
              .where(inside, 0))                                          # ...and 0 for every year outside the chosen range
     span_text = f"{span[0]}-{span[1]}" if span[0] != span[1] else f"{span[0]}"   # "1990-2000", or just "1990" if one year is picked
     m1, m2 = st.columns([2, 1])                                          # QOL: give the first box more room so its longer label is not cut off
-    m1.metric(f"Additional murders that would have been cleared, {span_text}", f"{int(extra.sum()):,}")   # label now follows the chosen years
+    m1.metric(f"Additional murders that would have been cleared, {span_text}", f"{int(extra.sum()):,}",   # label now follows the chosen years
+              help="Years where Dallas cleared fewer murders than the chosen rate would imply: "           # QOL: say in plain words what the number adds up
+                   "the shortfalls, added up. Years where Dallas did better count as zero here.")
     below = int(((cf.rate_pct < base) & inside).sum())                   # chosen years whose actual rate was under the counterfactual
     m2.metric(f"Years below {base}%", f"{below} of {int(inside.sum())}")   # "of N" = how many years are in the chosen range (11 for 1990-2000)
+    # QOL: the other direction. Until now years where Dallas BEAT the chosen rate were thrown away (counted as 0), which showed
+    # only one side. Both numbers use Dallas's actual cleared counts; each is a sum over a different set of years.
+    fewer = ((cf.cleared - cf.reported * base / 100).clip(lower=0)       # per year: how far the actual cleared count is ABOVE what the chosen rate gives; 0 if it is not above...
+             .where(inside, 0))                                          # ...and 0 outside the chosen years
+    n1, n2 = st.columns([2, 1])                                          # a second row with the same column widths, so the boxes line up
+    n1.metric(f"Murders that would not have been cleared, {span_text}", f"{int(fewer.sum()):,}",   # the "ahead" total
+              help="Years where Dallas cleared more murders than the chosen rate would imply: "      # plain-words explanation
+                   "how far ahead it was, added up. Under the lower rate, these would have gone uncleared.")
+    above = int(((cf.rate_pct > base) & inside).sum())                   # chosen years whose actual rate was over the counterfactual
+    n2.metric(f"Years above {base}%", f"{above} of {int(inside.sum())}")   # same "of N" as the box above; years exactly at the rate are in neither count
+    # QOL: one signed number that nets the two boxes above: extra clears minus the clears that would be lost.
+    net = int(extra.sum()) - int(fewer.sum())                            # positive = the chosen rate would have cleared MORE murders overall, negative = FEWER
+    t1, t2 = st.columns([2, 1])                                          # same column widths again so all three rows line up
+    t1.metric(f"Net change in murders cleared, {span_text}", f"{net:+,}",   # "+274" or "-1,331": the + / - sign is the point of this box
+              help="Additional murders cleared minus murders that would not have been cleared. "   # plain-words explanation
+                   "Positive means the chosen rate would have cleared more overall; negative means fewer.")
+    t2.metric("Murders reported", f"{int(cf.reported.where(inside, 0).sum()):,}")   # context for the net figure: total murders in the chosen years
 
     cfp = cf[inside]                                                     # only the chosen years carry the counterfactual line
     long = pd.concat([cf[["year", "rate_pct"]].assign(series="Actual"),  # the Actual line always covers every year, for context
@@ -632,7 +651,8 @@ if nav == "What-If":
     st.altair_chart(style(alt.layer(*layers), 320), width="stretch")
     st.caption("A model, not a promise. It assumes the clearance rate is a dial and nothing else changes. "
                "It describes what outcomes would have been if rates had matched - not that anyone "
-               "tried less hard.")
+               "tried less hard. Both directions are shown: years where Dallas fell short of the chosen rate add to "   # QOL: explain the two pairs of numbers
+               "the first number, and years where it did better add to the second.")                                    # (same careful tone as the sentences above)
 
 # ---------------------------------------------------------------------------
 # Tab 4 - Factor: does unemployment move with clearance? (week 12)
