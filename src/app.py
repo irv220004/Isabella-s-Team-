@@ -893,7 +893,8 @@ if nav == "Model":
         top = imp.reindex(imp.logistic_coef.abs().sort_values(ascending=False).index).head(10).copy()
         top["direction"] = np.where(top.logistic_coef >= 0, "More likely unsolved", "Less likely unsolved")
         bars = alt.Chart(top).mark_bar(cornerRadiusEnd=4).encode(
-            y=alt.Y("feature:N", sort=alt.EncodingSortField("logistic_coef", order="descending"), title=None),
+            y=alt.Y("feature:N", sort=alt.EncodingSortField("logistic_coef", order="descending"), title=None,
+                     axis=alt.Axis(labelOverlap=False)),             # QOL: Vega hid every other feature name here; this keeps all ten labels (the tree chart already showed all ten)
             x=alt.X("logistic_coef:Q", title="Logistic coefficient"),
             color=alt.Color("direction:N", title=None, scale=alt.Scale(
                 domain=["More likely unsolved", "Less likely unsolved"], range=[ORANGE, BLUE])),
