@@ -403,7 +403,8 @@ full = s[s.year != PARTIAL_YEAR]                 # complete years only, for head
 # ---------------------------------------------------------------------------
 NAV = ["Series", "Gap", "Compare", "Map", "What-If", "Factor", "Model", "Timing", "Who & Where", "Sources", "Methods"]   # INTERNAL names: the code below compares against these (if nav == "Gap": ...), so they stay as they are
 NAV_LABELS = {"Gap": "Reporting Gap", "Factor": "Unemployment",       # QOL: what the sidebar buttons SHOW. Only tabs listed here are renamed;
-              "Who & Where": "Demographics", "Methods": "How to Read"}   # every other tab shows its internal name unchanged
+              "Who & Where": "Demographics", "Methods": "How to Read",   # every other tab shows its internal name unchanged
+              "What-If": "Rate Adjustment"}                            # QOL: the What-If tab now shows as "Rate Adjustment"; the code still uses "What-If" inside
 if "nav" not in st.session_state:                                      # very first visit: no section chosen yet
     st.session_state.nav = NAV[0]                                      # start on "Series" (the first name in the list)
 st.sidebar.markdown('<p class="nav-label">Go to</p>', unsafe_allow_html=True)   # small heading above the menu (styled by .nav-label)
@@ -1040,7 +1041,7 @@ if nav == "Sources":
     SOURCES = pd.DataFrame([
         {"Source": "FBI Uniform Crime Report, via the Murder Accountability Project",
          "What we used": "Murders reported and cleared per year, Dallas PD (ORI TXDPD00)",
-         "Coverage": "1965-2025 (MAP update of 2026-08-18)", "Feeds": "Series, Reporting Gap, Compare, What-If, Unemployment",   # tab names as the sidebar now shows them
+         "Coverage": "1965-2025 (MAP update of 2026-08-18)", "Feeds": "Series, Reporting Gap, Compare, Rate Adjustment, Unemployment",   # tab names as the sidebar now shows them
          "Local file": "reports/dallas_series.csv",
          "Link": "https://www.murderdata.org/p/data-docs.html"},
         {"Source": "Washington Post homicide database",
@@ -1118,7 +1119,7 @@ year, so one year's rate can exceed 100% or jump when old cases close.
 **Sources:** see the Sources tab.
 
 **Three definitions in use** (the axis label always says which):
-- **FBI "cleared"**: an arrest or an "exceptional" clearance, such as the suspect's death. Used on Series, Reporting Gap, Compare, What-If and Unemployment.
+- **FBI "cleared"**: an arrest or an "exceptional" clearance, such as the suspect's death. Used on Series, Reporting Gap, Compare, Rate Adjustment and Unemployment.
 - **Washington Post "closed by arrest"**: arrests only. Used on the Map.
 - **City status rule**: solved means any status other than Open or Suspended. Used on Model and Timing.
 

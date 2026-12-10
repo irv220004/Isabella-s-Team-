@@ -19,7 +19,7 @@ Fall 2026.
 | Reporting Gap | The FBI count against the city's public feed and the Washington Post, year by year | `reports/reporting_gap.csv`, `reports/reporting_gap_wapo.csv` |
 | Compare | Dallas against the US rate and the 15 departments with the most murders | `reports/national_series.csv`, `reports/peer_cities.csv` |
 | Map | 1,567 Dallas homicides, 2007–2017, colored by arrest outcome | `reports/dallas_map_cases.csv` (filtered by the year slider), `reports/dallas_map.html` |
-| What-If | How many more cases would have been cleared at a chosen rate, with the honesty caption | `reports/dallas_series.csv` |
+| Rate Adjustment | How many more cases would have been cleared at a chosen rate, with the honesty caption | `reports/dallas_series.csv` |
 | Unemployment | Is DFW unemployment associated with clearance? (OLS) | `reports/factor_merged.csv`, `reports/factor_results.csv`, `reports/factor_writeup.md` |
 | Model | What predicts an unsolved case, said carefully | `reports/feature_importances_casedb.csv`, `reports/model_notes_casedb.md` |
 | Timing | Are murders at some times of day, days of the week or police shifts solved less often? (city feed only) | `reports/timing_casedb.csv` |
@@ -57,7 +57,7 @@ The app computes nothing new. Every number in it comes from a committed file in 
 
 ### Definitions
 - **FBI "cleared":** arrest OR exceptional clearance (for example, the suspect died), counted in the year the
-  clearance happens, even for a case from an earlier year. Used in the Series, Compare, What-If and Unemployment tabs and
+  clearance happens, even for a case from an earlier year. Used in the Series, Compare, Rate Adjustment and Unemployment tabs and
   in `dallas_series.csv`.
 - **WaPo "closed by arrest":** arrest only. Used in the Map tab.
 - **City feed "unsolved":** `status` is Open or Suspended. Used in the Model, Timing and Demographics tabs.
