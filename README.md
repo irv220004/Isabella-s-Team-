@@ -3,7 +3,7 @@
 A 60-year audit of how often Dallas police clear murders. Built by Isabella's Team for ITSS/OPRE 3312,
 Fall 2026.
 
-**Live app: http://45.33.11.101**
+**Live app: [http://45.33.11.101](https://dallaspdclearance.com/)**
 (also at http://45.33.11.101:8501). It runs on a Linode Nanode in the Dallas datacenter, as a systemd service
 (`clearance`), with nginx forwarding port 80 to Streamlit on 8501.
 
